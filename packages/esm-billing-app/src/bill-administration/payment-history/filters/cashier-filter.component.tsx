@@ -7,38 +7,30 @@ import { usePaymentTransactionHistory } from '../usePaymentTransactionHistory';
 interface MultiSelectItem {
   id: string;
   text: string;
-  isSelectAll?: boolean;
 }
 
 export const CashierFilter: React.FC = () => {
   const { t } = useTranslation();
   const { filters, setFilters } = usePaymentFilterContext();
-  const { bills, isLoading } = usePaymentTransactionHistory(filters);
+  // options come from every bill in the date range, so choosing one cashier doesn't hide the others
+  const { allBills } = usePaymentTransactionHistory(filters);
   const uniqueCashiers = Array.from(
-    new Map(bills.map((transaction) => [transaction.cashier.uuid, transaction.cashier])).values(),
+    new Map(allBills.filter((bill) => bill.cashier).map((bill) => [bill.cashier.uuid, bill.cashier])).values(),
   );
 
-  const cashierSelectOptions: MultiSelectItem[] = [
-    {
-      id: 'select-all',
-      text: t('allCashiers', 'All Cashiers'),
-      isSelectAll: true,
-    },
-    ...uniqueCashiers.map((cashier) => ({
-      id: cashier.uuid,
-      text: cashier.display,
-    })),
-  ];
+  const cashierSelectOptions: MultiSelectItem[] = uniqueCashiers.map((cashier) => ({
+    id: cashier.uuid,
+    text: cashier.display,
+  }));
 
   const handleCashierSelection = (selectedItems: MultiSelectItem[]) => {
-    const selectedNames = selectedItems.map((item) => item.id);
-    setFilters({ ...filters, cashiers: selectedNames });
+    const cashiers = selectedItems.map((item) => item.id);
+    // a timesheet belongs to one cashier, so drop it once that cashier is no longer chosen
+    const timesheet = cashiers.includes(filters.timesheet?.cashierUuid) ? filters.timesheet : undefined;
+    setFilters({ ...filters, cashiers, timesheet });
   };
 
-  const initialSelectedItems = filters?.cashiers?.map((cashierName) => ({
-    id: uniqueCashiers.find((cashier) => cashier.display === cashierName)?.uuid ?? cashierName,
-    text: cashierName,
-  }));
+  const initialSelectedItems = cashierSelectOptions.filter((option) => filters.cashiers?.includes(option.id));
 
   if (uniqueCashiers.length === 0) {
     return null;

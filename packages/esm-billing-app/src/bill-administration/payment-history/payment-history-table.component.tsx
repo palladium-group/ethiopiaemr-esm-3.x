@@ -38,24 +38,25 @@ export const PaymentHistoryTable = ({
   const [pageSize, setPageSize] = useState(10);
   const responsiveSize = useLayoutType() !== 'tablet' ? 'sm' : 'md';
   const [searchString, setSearchString] = useState('');
-  const debouncedSearchString = useDebounce(searchString, 1000);
+  const debouncedSearchString = useDebounce(searchString, 300);
 
   const searchResults = useMemo(() => {
-    if (rows !== undefined && rows.length > 0) {
-      if (debouncedSearchString && debouncedSearchString.trim() !== '') {
-        const search = debouncedSearchString.toLowerCase();
-        return rows?.filter((activeBillRow) =>
-          Object.entries(activeBillRow).some(([header, value]) => {
-            if (header === 'patientUuid') {
-              return false;
-            }
-            return `${value}`.toLowerCase().includes(search);
-          }),
-        );
-      }
+    const search = debouncedSearchString?.trim().toLowerCase();
+    if (!search) {
+      return rows;
     }
-
-    return rows;
+    // match what the cashier sees: the nested line items and payments used to stringify as [object Object]
+    return rows.filter((row) =>
+      [
+        row.receiptNumber,
+        row.patientName,
+        row.identifier,
+        row.dateCreated,
+        ...row.lineItems.map((item) => item.billableService),
+        ...row.payments.map((payment) => payment.instanceType?.name),
+        ...row.payments.flatMap((payment) => payment.attributes.map(({ value }) => value)),
+      ].some((value) => `${value ?? ''}`.toLowerCase().includes(search)),
+    );
   }, [debouncedSearchString, rows]);
 
   const { currentPage, goTo, results } = usePagination(searchResults, pageSize);
@@ -132,7 +133,10 @@ export const PaymentHistoryTable = ({
           labelText={t('searchTransactions', 'Search transactions table')}
           closeButtonLabelText={t('clearSearch', 'Clear search input')}
           id="search-transactions"
-          onChange={(event) => setSearchString(event.target.value)}
+          onChange={(event) => {
+            setSearchString(event.target.value);
+            goTo(1);
+          }}
         />
 
         <Button size={responsiveSize} renderIcon={Download} iconDescription="Download" onClick={handleExport}>

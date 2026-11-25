@@ -18,6 +18,8 @@ interface PaymentFilterContextType {
   paidBillsResponse: ReturnType<typeof useBills>;
   filters: Filter;
   setFilters: (filters: Filter) => void;
+  /** Changes on every reset so the filter inputs remount empty. */
+  resetKey: number;
 }
 
 const defaultDateRange: [Date, Date] = [dayjs().startOf('day').toDate(), dayjs().endOf('day').toDate()];
@@ -46,6 +48,7 @@ export const PaymentFilterContext = createContext<PaymentFilterContextType>({
     serviceTypes: [],
   },
   setFilters: () => {},
+  resetKey: 0,
 });
 
 interface PaymentFilterProviderProps {
@@ -62,6 +65,7 @@ export const PaymentFilterProvider = ({ children }: PaymentFilterProviderProps) 
     serviceTypes: [],
   };
   const [filters, setFilters] = useState<Filter>(defaultFilters);
+  const [resetKey, setResetKey] = useState(0);
 
   const billsResponse = useBills('', PaymentStatus.PAID, dateRange[0], dateRange[1]);
   const { bills, isLoading, error } = billsResponse;
@@ -69,6 +73,8 @@ export const PaymentFilterProvider = ({ children }: PaymentFilterProviderProps) 
   const resetFilters = () => {
     setAppliedFilters([]);
     setAppliedTimesheet(undefined);
+    setFilters(defaultFilters);
+    setResetKey((key) => key + 1);
   };
 
   const getAllAppliedFilters = (): string[] => {
@@ -94,6 +100,7 @@ export const PaymentFilterProvider = ({ children }: PaymentFilterProviderProps) 
     paidBillsResponse: billsResponse,
     filters,
     setFilters,
+    resetKey,
   };
 
   return <PaymentFilterContext.Provider value={value}>{children}</PaymentFilterContext.Provider>;

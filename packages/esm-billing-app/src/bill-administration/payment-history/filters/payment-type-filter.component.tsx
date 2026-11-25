@@ -13,14 +13,6 @@ export const PaymentTypeFilter: React.FC<PaymentTypeFilterProps> = () => {
   const { isLoading, paymentModes } = usePaymentModes(false);
   const { filters, setFilters } = usePaymentFilterContext();
   const handleSelectionChange = (selectedItems: Array<{ id: string; text: string }>) => {
-    // Handle "Select All" case
-    if (selectedItems.some((item) => item.id === 'select-all')) {
-      const allPaymentTypes = [...paymentModes.map((mode) => mode.name), EXEMPTED_FILTER];
-      setFilters({ ...filters, paymentMethods: allPaymentTypes });
-      return;
-    }
-
-    // Handle normal selection
     const selectedPaymentTypes = selectedItems.map((item) => item.text);
     setFilters({ ...filters, paymentMethods: selectedPaymentTypes });
   };
@@ -30,17 +22,11 @@ export const PaymentTypeFilter: React.FC<PaymentTypeFilterProps> = () => {
   }
 
   const multiSelectItems = [
-    {
-      id: 'select-all',
-      text: t('allPaymentModes', 'All Payment Modes'),
-      isSelectAll: true,
-    },
     ...paymentModes.map((method) => ({
       id: method.uuid,
       text: method.name,
-      isSelectAll: false,
     })),
-    { id: EXEMPTED_FILTER, text: EXEMPTED_FILTER, isSelectAll: false },
+    { id: EXEMPTED_FILTER, text: EXEMPTED_FILTER },
   ];
 
   return (
@@ -50,10 +36,7 @@ export const PaymentTypeFilter: React.FC<PaymentTypeFilterProps> = () => {
         id="payment-type-filter"
         titleText={t('paymentType', 'Payment Type')}
         items={multiSelectItems}
-        initialSelectedItems={filters.paymentMethods.map((type) => ({
-          id: paymentModes.find((mode) => mode.name === type)?.uuid ?? type,
-          text: type,
-        }))}
+        initialSelectedItems={multiSelectItems.filter((item) => filters.paymentMethods.includes(item.text))}
         itemToString={(item) => (item ? item.text : '')}
         selectionFeedback="top-after-reopen"
         onChange={(event) => handleSelectionChange(event.selectedItems)}

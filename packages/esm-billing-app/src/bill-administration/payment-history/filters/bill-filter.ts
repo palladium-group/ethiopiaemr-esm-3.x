@@ -36,15 +36,35 @@ const createServiceTypesFilter =
     return bill.lineItems.some((item) => serviceUuids.includes(item.serviceTypeUuid));
   };
 
+const createTimesheetFilter =
+  (timesheet: Filter['timesheet']) =>
+  (bill: MappedBill): MappedBill => {
+    if (!timesheet) {
+      return bill;
+    }
+    const clockIn = new Date(timesheet.clockIn).getTime();
+    const clockOut = timesheet.clockOut ? new Date(timesheet.clockOut).getTime() : Infinity;
+    return {
+      ...bill,
+      payments: bill.payments.filter((payment) => {
+        const paidAt = new Date(payment.dateCreated).getTime();
+        return paidAt >= clockIn && paidAt <= clockOut;
+      }),
+    };
+  };
+
 // Main filtering function
 export const filterBills = (bills: Array<MappedBill>, filters: Filter): Array<MappedBill> => {
-  const { paymentMethods = [], serviceTypes = [], cashiers = [], status } = filters;
-  const billsWithFilteredPayments = bills.map(createPaymentMethodFilter(paymentMethods));
+  const { paymentMethods = [], serviceTypes = [], cashiers = [], status, timesheet } = filters;
+  const billsWithFilteredPayments = bills
+    .map(createPaymentMethodFilter(paymentMethods))
+    .map(createTimesheetFilter(timesheet));
 
   const otherFilters = [
     createServiceTypesFilter(serviceTypes),
     (bill: MappedBill) => !cashiers.length || cashiers.includes(bill.cashier?.uuid),
     (bill: MappedBill) => !status || bill.status === status,
+    (bill: MappedBill) => !timesheet || bill.cashier?.uuid === timesheet.cashierUuid,
     (bill: MappedBill) =>
       bill.payments.length > 0 || (includesExemptions(paymentMethods) && bill.lineItems.some(isExemptedItem)),
   ];

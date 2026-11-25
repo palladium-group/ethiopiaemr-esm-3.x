@@ -157,4 +157,38 @@ describe('Bill Filter', () => {
       expect(result.map((bill) => bill.uuid)).toEqual(['partly-exempted']);
     });
   });
+
+  describe('timesheet', () => {
+    const shift = {
+      uuid: 'shift',
+      cashierUuid: 'cashier-1',
+      clockIn: '2026-11-25T08:00:00',
+      clockOut: '2026-11-25T16:00:00',
+    };
+    const bill = {
+      uuid: 'bill',
+      payments: [
+        { instanceType: { name: 'Cash' }, amountTendered: 40, dateCreated: new Date('2026-11-25T09:00:00').getTime() },
+        { instanceType: { name: 'Cash' }, amountTendered: 60, dateCreated: new Date('2026-11-25T18:00:00').getTime() },
+      ],
+      lineItems: [],
+      status: 'PAID',
+      cashier: { uuid: 'cashier-1' },
+    } as unknown as MappedBill;
+
+    it('keeps only the payments taken during the shift', () => {
+      const result = filterBills([bill], { timesheet: shift });
+      expect(result[0].payments.map((payment) => payment.amountTendered)).toEqual([40]);
+    });
+
+    it("drops another cashier's bills", () => {
+      const result = filterBills([{ ...bill, cashier: { uuid: 'cashier-2' } } as MappedBill], { timesheet: shift });
+      expect(result).toHaveLength(0);
+    });
+
+    it('treats a shift that is still open as running until now', () => {
+      const result = filterBills([bill], { timesheet: { ...shift, clockOut: null } });
+      expect(result[0].payments).toHaveLength(2);
+    });
+  });
 });

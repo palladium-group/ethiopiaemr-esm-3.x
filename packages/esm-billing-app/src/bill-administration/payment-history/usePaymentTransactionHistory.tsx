@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { useBills } from '../../billing.resource';
-import { PaymentStatus, Filter } from '../../types';
+import { Filter, MappedBill, PaymentStatus } from '../../types';
 import { filterBills } from './filters/bill-filter';
 import { usePaymentFilterContext } from './usePaymentFilterContext';
 
@@ -25,16 +25,19 @@ export const usePaymentTransactionHistory = (filters: Filter) => {
     (a, b) => dayjs(b.dateCreatedUnformatted).valueOf() - dayjs(a.dateCreatedUnformatted).valueOf(),
   );
 
-  const filteredBills = filterBills(bills, filters).map((bill) => ({
+  const withServiceNames = (bill: MappedBill): MappedBill => ({
     ...bill,
     lineItems: bill.lineItems.map((item) => ({
       ...item,
       billableService: extractServiceName(item.billableService),
     })),
-  }));
+  });
+  const filteredBills = filterBills(bills, filters).map(withServiceNames);
 
   return {
     bills: filteredBills,
+    /** Every bill in the date range, before the other filters; filter options come from these. */
+    allBills: bills,
     isLoading: paid.isLoading || exempted.isLoading,
     isValidating: paid.isValidating || exempted.isValidating,
     error: paid.error ?? exempted.error,

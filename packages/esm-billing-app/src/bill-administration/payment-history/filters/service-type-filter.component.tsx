@@ -9,37 +9,21 @@ import { usePaymentTransactionHistory } from '../usePaymentTransactionHistory';
 export const ServiceTypeFilter = () => {
   const { t } = useTranslation();
   const { filters, setFilters } = usePaymentFilterContext();
-  const { bills: filteredBills } = usePaymentTransactionHistory(filters);
-  const { billsServiceTypes, isLoading } = useBillsServiceTypes(filteredBills);
+  // options come from every bill in the date range, so choosing one doesn't hide the others
+  const { allBills } = usePaymentTransactionHistory(filters);
+  const { billsServiceTypes, isLoading } = useBillsServiceTypes(allBills);
 
   if (isLoading) {
     return <SkeletonIcon className={styles.skeletonIcon} />;
   }
 
-  const initialSelectedItems = filters.serviceTypes.map((type) => ({
-    id: type,
-    text: type,
+  const serviceTypeSelectOptions = billsServiceTypes.map((type) => ({
+    id: type.uuid,
+    text: type.display,
   }));
-
-  const serviceTypeSelectOptions = [
-    {
-      id: 'select-all',
-      text: 'Select All',
-      isSelectAll: true,
-    },
-    ...billsServiceTypes.map((type) => ({
-      id: type.uuid,
-      text: type.display,
-    })),
-  ];
+  const initialSelectedItems = serviceTypeSelectOptions.filter((option) => filters.serviceTypes.includes(option.id));
 
   const handleServiceTypeSelection = (selectedItems: Array<{ id: string; text: string }>) => {
-    if (selectedItems.some((item) => item.id === 'select-all')) {
-      const allServiceTypes = billsServiceTypes.map((type) => type.uuid);
-      setFilters({ ...filters, serviceTypes: allServiceTypes });
-      return;
-    }
-
     const selectedServiceTypes = selectedItems.map((item) => item.id);
     setFilters({ ...filters, serviceTypes: selectedServiceTypes });
   };

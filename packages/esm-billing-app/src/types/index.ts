@@ -612,6 +612,8 @@ export interface Filter {
   serviceTypes?: Array<string>;
   cashiers?: Array<string>;
   status?: string;
+  /** A cashier's shift: only that cashier's bills, and only payments taken during the shift. */
+  timesheet?: { uuid: string; cashierUuid: string; clockIn: string; clockOut?: string | null };
 }
 export interface DataTableRow {
   id: string;
