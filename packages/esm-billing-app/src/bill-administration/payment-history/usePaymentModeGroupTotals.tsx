@@ -1,42 +1,34 @@
 import { useMemo } from 'react';
-import { usePaymentModes } from '../../billing.resource';
-import { MappedBill, Payment } from '../../types';
+import { MappedBill } from '../../types';
+import { includesExemptions, isExemptedItem } from './filters/bill-filter';
 import { usePaymentFilterContext } from './usePaymentFilterContext';
 
-export const usePaymentModeGroupTotals = (bills: MappedBill[] = []) => {
-  const { appliedFilters } = usePaymentFilterContext();
-  const { paymentModes } = usePaymentModes(false);
+type GroupTotal = { type: string; total: number };
 
-  const paymentModeFilters = paymentModes?.filter((pm) => appliedFilters.includes(pm.name)).map((pm) => pm.name);
+const toGroupTotals = (totals: Record<string, number>): Array<GroupTotal> =>
+  Object.entries(totals).map(([type, total]) => ({ type, total }));
+
+/** Money collected per payment mode, and the value exempted per service, for the filtered bills. */
+export const usePaymentModeGroupTotals = (bills: MappedBill[] = []) => {
+  const { filters } = usePaymentFilterContext();
+  const showExemptions = includesExemptions(filters.paymentMethods);
 
   return useMemo(() => {
-    if (!paymentModes?.length) {
-      return [];
-    }
+    const collected: Record<string, number> = {};
+    const exempted: Record<string, number> = {};
 
-    if (!bills.length) {
-      return paymentModes.map((mode) => ({
-        type: mode.name,
-        total: 0,
-      }));
-    }
-
-    const filteredRows = paymentModeFilters.length
-      ? bills.filter((row) => paymentModeFilters?.includes(row.payments[0].instanceType.name))
-      : bills;
-
-    // Process all payments in a single reduce operation
-    const paymentTotals = filteredRows.reduce<Record<string, number>>((totals, bill) => {
-      bill.payments.forEach((payment: Payment) => {
-        const paymentType = payment.instanceType.name;
-        totals[paymentType] = (totals[paymentType] || 0) + payment.amountTendered;
+    bills.forEach((bill) => {
+      bill.payments.forEach((payment) => {
+        const mode = payment.instanceType.name;
+        collected[mode] = (collected[mode] ?? 0) + payment.amountTendered;
       });
-      return totals;
-    }, {});
+      if (showExemptions) {
+        bill.lineItems.filter(isExemptedItem).forEach((item) => {
+          exempted[item.billableService] = (exempted[item.billableService] ?? 0) + item.price * item.quantity;
+        });
+      }
+    });
 
-    return Object.entries(paymentTotals).map(([type, total]) => ({
-      type,
-      total,
-    }));
-  }, [paymentModes, bills, paymentModeFilters]);
+    return { collected: toGroupTotals(collected), exempted: toGroupTotals(exempted) };
+  }, [bills, showExemptions]);
 };

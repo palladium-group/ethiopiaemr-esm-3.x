@@ -4,6 +4,7 @@ import { usePaymentModes } from '../../../billing.resource';
 import styles from '../payment-history.scss';
 import { useTranslation } from 'react-i18next';
 import { usePaymentFilterContext } from '../usePaymentFilterContext';
+import { EXEMPTED_FILTER } from './bill-filter';
 
 interface PaymentTypeFilterProps {}
 
@@ -14,7 +15,7 @@ export const PaymentTypeFilter: React.FC<PaymentTypeFilterProps> = () => {
   const handleSelectionChange = (selectedItems: Array<{ id: string; text: string }>) => {
     // Handle "Select All" case
     if (selectedItems.some((item) => item.id === 'select-all')) {
-      const allPaymentTypes = paymentModes.map((mode) => mode.name);
+      const allPaymentTypes = [...paymentModes.map((mode) => mode.name), EXEMPTED_FILTER];
       setFilters({ ...filters, paymentMethods: allPaymentTypes });
       return;
     }
@@ -39,6 +40,7 @@ export const PaymentTypeFilter: React.FC<PaymentTypeFilterProps> = () => {
       text: method.name,
       isSelectAll: false,
     })),
+    { id: EXEMPTED_FILTER, text: EXEMPTED_FILTER, isSelectAll: false },
   ];
 
   return (

@@ -12,6 +12,7 @@ import {
   TableContainer,
   Button,
   DataTableHeader,
+  Tag,
 } from '@carbon/react';
 import { Download } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +22,8 @@ import { DataTableRow, MappedBill } from '../../types';
 import { exportToExcel } from '../../helpers/excelExport';
 import dayjs from 'dayjs';
 import { useCurrencyFormatting } from '../../helpers/currency';
+import { isExemptedItem } from './filters/bill-filter';
+import styles from './payment-history.scss';
 
 export const PaymentHistoryTable = ({
   headers,
@@ -61,8 +64,19 @@ export const PaymentHistoryTable = ({
   const transformedRows = results.map((row) => {
     return {
       ...row,
-      id: `${row.id}`,
-      billingService: row.lineItems.map((item) => item.billableService).join(', '),
+      // the report's bill query has no numeric id; duplicate ids made DataTable repeat one bill's cells
+      id: row.uuid,
+      billingService: row.lineItems.map((item, index) => (
+        <span key={item.uuid}>
+          {index > 0 && ', '}
+          {item.billableService}
+          {isExemptedItem(item) && (
+            <Tag type="purple" size="sm" className={styles.exemptedTag}>
+              {t('exempted', 'Exempted')}
+            </Tag>
+          )}
+        </span>
+      )),
       totalAmount: formatCurrency(row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0)),
       referenceCodes: row.payments
         .map(({ attributes }) => attributes.map(({ value }) => value).join(', '))
@@ -87,8 +101,15 @@ export const PaymentHistoryTable = ({
           .map((payment: (typeof row.payments)[0]) => payment.instanceType.name)
           .join(', '),
         'Total Amount Due': row.lineItems.reduce((acc, item) => acc + item.price, 0),
-        'Date of Payment': dayjs(row.payments[0].dateCreated).format('DD-MM-YYYY'),
+        'Date of Payment': row.payments.length ? dayjs(row.payments[0].dateCreated).format('DD-MM-YYYY') : '',
         'Total Amount Paid': row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0),
+        'Exempted Services': row.lineItems
+          .filter(isExemptedItem)
+          .map((item) => item.billableService)
+          .join(', '),
+        'Total Amount Exempted': row.lineItems
+          .filter(isExemptedItem)
+          .reduce((acc, item) => acc + item.price * item.quantity, 0),
         'Reason/Reference': row.payments
           .map(({ attributes }) => attributes.map(({ value }) => value).join(' '))
           .filter((code) => code !== '')

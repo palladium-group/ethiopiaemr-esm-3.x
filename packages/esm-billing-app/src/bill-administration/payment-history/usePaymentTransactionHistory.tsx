@@ -15,14 +15,17 @@ function extractServiceName(billableService: string): string {
 
 export const usePaymentTransactionHistory = (filters: Filter) => {
   const { dateRange } = usePaymentFilterContext();
-  const { bills, isLoading, isValidating, error } = useBills(
-    '',
-    PaymentStatus.PAID,
-    dayjs(dateRange[0]).toDate(),
-    dayjs(dateRange[1]).toDate(),
+  const from = dayjs(dateRange[0]).toDate();
+  const to = dayjs(dateRange[1]).toDate();
+  const paid = useBills('', PaymentStatus.PAID, from, to);
+  // a bill whose every item is exempted gets status EXEMPTED and would otherwise never show up
+  const exempted = useBills('', PaymentStatus.EXEMPTED, from, to);
+
+  const bills = [...(paid.bills ?? []), ...(exempted.bills ?? [])].sort(
+    (a, b) => dayjs(b.dateCreatedUnformatted).valueOf() - dayjs(a.dateCreatedUnformatted).valueOf(),
   );
 
-  const filteredBills = filterBills(bills ?? [], filters).map((bill) => ({
+  const filteredBills = filterBills(bills, filters).map((bill) => ({
     ...bill,
     lineItems: bill.lineItems.map((item) => ({
       ...item,
@@ -30,5 +33,10 @@ export const usePaymentTransactionHistory = (filters: Filter) => {
     })),
   }));
 
-  return { bills: filteredBills, isLoading, isValidating, error };
+  return {
+    bills: filteredBills,
+    isLoading: paid.isLoading || exempted.isLoading,
+    isValidating: paid.isValidating || exempted.isValidating,
+    error: paid.error ?? exempted.error,
+  };
 };

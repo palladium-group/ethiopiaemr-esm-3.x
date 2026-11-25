@@ -1,4 +1,4 @@
-import { filterBills } from './bill-filter';
+import { EXEMPTED_FILTER, filterBills } from './bill-filter';
 import { Filter, MappedBill } from '../../../types';
 
 describe('Bill Filter', () => {
@@ -120,5 +120,41 @@ describe('Bill Filter', () => {
     const result = filterBills(billsWithEmptyPayments, filters);
     expect(result).toHaveLength(2);
     expect(result.find((bill) => bill.uuid === '3')).toBeUndefined();
+  });
+
+  describe('exemptions', () => {
+    const partlyExempted = {
+      uuid: 'partly-exempted',
+      payments: [{ instanceType: { name: 'Cash' }, amountTendered: 40 }],
+      lineItems: [
+        { billableService: 'Consultation', paymentStatus: 'PAID' },
+        { billableService: 'CBC', paymentStatus: 'EXEMPTED' },
+      ],
+      status: 'PAID',
+      cashier: { uuid: 'cashier-1' },
+    } as MappedBill;
+    const fullyExempted = {
+      uuid: 'fully-exempted',
+      payments: [],
+      lineItems: [{ billableService: 'CBC', paymentStatus: 'EXEMPTED' }],
+      status: 'EXEMPTED',
+      cashier: null,
+    } as MappedBill;
+    const bills = [partlyExempted, fullyExempted];
+
+    it('keeps a fully exempted bill even though nothing was paid on it', () => {
+      expect(filterBills(bills, {}).map((bill) => bill.uuid)).toEqual(['partly-exempted', 'fully-exempted']);
+    });
+
+    it('shows only bills with exempted items, and none of their payments, when only Exempted is chosen', () => {
+      const result = filterBills(bills, { paymentMethods: [EXEMPTED_FILTER] });
+      expect(result.map((bill) => bill.uuid)).toEqual(['partly-exempted', 'fully-exempted']);
+      expect(result[0].payments).toHaveLength(0);
+    });
+
+    it('drops bills that were only exempted when Exempted is not among the chosen payment types', () => {
+      const result = filterBills(bills, { paymentMethods: ['Cash'] });
+      expect(result.map((bill) => bill.uuid)).toEqual(['partly-exempted']);
+    });
   });
 });

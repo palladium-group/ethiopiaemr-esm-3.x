@@ -17,40 +17,85 @@ import EmptyPatientBill from '../../past-patient-bills/patient-bills-dashboard/e
 import { useLayoutType } from '@openmrs/esm-framework';
 import { usePaymentTransactionHistory } from './usePaymentTransactionHistory';
 import { useCurrencyFormatting } from '../../helpers/currency';
+import styles from './payment-history.scss';
+
+type GroupTotal = { type: string; total: number };
+
+const sum = (totals: Array<GroupTotal>) => totals.reduce((acc, { total }) => acc + total, 0);
+
+const TotalsTable = ({
+  title,
+  groupHeader,
+  totalLabel,
+  totals,
+}: {
+  title: string;
+  groupHeader: string;
+  totalLabel: string;
+  totals: Array<GroupTotal>;
+}) => {
+  const { t } = useTranslation();
+  const { format: formatCurrency } = useCurrencyFormatting();
+  const responsiveSize = useLayoutType() !== 'tablet' ? 'sm' : 'md';
+
+  const headers = [
+    { key: 'group', header: groupHeader },
+    { key: 'total', header: t('total', 'Total') },
+  ];
+  const rows = [
+    ...totals.map(({ type, total }) => ({ id: type, group: type, total: formatCurrency(total) })),
+    { id: 'grand-total', group: <strong>{totalLabel}</strong>, total: <strong>{formatCurrency(sum(totals))}</strong> },
+  ];
+
+  return (
+    <>
+      <h5 className={styles.summaryTitle}>{title}</h5>
+      <DataTable useZebraStyles size={responsiveSize} rows={rows} headers={headers}>
+        {({ rows, headers, getHeaderProps, getRowProps, getTableProps, getTableContainerProps }) => (
+          <TableContainer {...getTableContainerProps()}>
+            <Table {...getTableProps()} aria-label={title}>
+              <TableHead>
+                <TableRow>
+                  {headers.map((header) => (
+                    <TableHeader key={header.key} {...getHeaderProps({ header })}>
+                      {header.header}
+                    </TableHeader>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.id} {...getRowProps({ row })}>
+                    {row.cells.map((cell) => (
+                      <TableCell key={cell.id}>{cell.value}</TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </DataTable>
+    </>
+  );
+};
 
 const PaymentMethodDistribution = () => {
   const { t } = useTranslation();
-  const { format: formatCurrency } = useCurrencyFormatting();
-
-  const responsiveSize = useLayoutType() !== 'tablet' ? 'sm' : 'md';
   const { filters } = usePaymentFilterContext();
   const { bills: filteredBills, isLoading } = usePaymentTransactionHistory(filters);
-  const paymentModesGroupTotals = usePaymentModeGroupTotals(filteredBills);
-
-  const rows = paymentModesGroupTotals.map((total, index) => ({
-    id: index.toString(),
-    paymentMode: total?.type,
-    total: formatCurrency(total?.total as number),
-  }));
-
-  const headers = [
-    {
-      key: 'paymentMode',
-      header: t('paymentMode', 'Payment Mode'),
-    },
-    {
-      key: 'total',
-      header: t('total', 'Total'),
-    },
-  ];
-
-  const computedTotal = paymentModesGroupTotals.reduce((acc, total) => acc + total?.total, 0);
+  const { collected, exempted } = usePaymentModeGroupTotals(filteredBills);
 
   if (isLoading) {
-    return <DataTableSkeleton headers={headers} aria-label="sample table" />;
+    return (
+      <DataTableSkeleton
+        headers={[{ header: t('paymentMode', 'Payment Mode') }, { header: t('total', 'Total') }]}
+        aria-label={t('paymentModeSummary', 'Payment Mode Summary')}
+      />
+    );
   }
 
-  if (computedTotal === 0) {
+  if (sum(collected) === 0 && sum(exempted) === 0) {
     return (
       <EmptyPatientBill
         title={t('noPaymentModes', 'No payment modes found')}
@@ -60,40 +105,22 @@ const PaymentMethodDistribution = () => {
   }
 
   return (
-    <DataTable useZebraStyles size={responsiveSize} rows={rows} headers={headers}>
-      {({ rows, headers, getHeaderProps, getRowProps, getTableProps, getTableContainerProps }) => (
-        <TableContainer {...getTableContainerProps()}>
-          <Table {...getTableProps()} aria-label="sample table">
-            <TableHead>
-              <TableRow>
-                {headers.map((header) => (
-                  <TableHeader
-                    key={header.key}
-                    {...getHeaderProps({
-                      header,
-                    })}>
-                    {header.header}
-                  </TableHeader>
-                ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow
-                  key={row.id}
-                  {...getRowProps({
-                    row,
-                  })}>
-                  {row.cells.map((cell) => (
-                    <TableCell key={cell.id}>{cell.value}</TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+    <>
+      <TotalsTable
+        title={t('collected', 'Collected')}
+        groupHeader={t('paymentMode', 'Payment Mode')}
+        totalLabel={t('totalCollected', 'Total Collected')}
+        totals={collected}
+      />
+      {exempted.length > 0 && (
+        <TotalsTable
+          title={t('exempted', 'Exempted')}
+          groupHeader={t('service', 'Service')}
+          totalLabel={t('totalExempted', 'Total Exempted')}
+          totals={exempted}
+        />
       )}
-    </DataTable>
+    </>
   );
 };
 
