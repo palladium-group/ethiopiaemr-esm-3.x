@@ -18,7 +18,9 @@ interface PaymentFilterContextType {
   paidBillsResponse: ReturnType<typeof useBills>;
   filters: Filter;
   setFilters: (filters: Filter) => void;
-  /** Changes on every reset so the filter inputs remount empty. */
+  /** Sets filters from outside the filter inputs (e.g. the breakdown) and remounts the inputs to show them. */
+  applyFilters: (filters: Filter) => void;
+  /** Changes on every reset or applyFilters so the filter inputs remount with the current filters. */
   resetKey: number;
 }
 
@@ -48,6 +50,7 @@ export const PaymentFilterContext = createContext<PaymentFilterContextType>({
     serviceTypes: [],
   },
   setFilters: () => {},
+  applyFilters: () => {},
   resetKey: 0,
 });
 
@@ -77,6 +80,11 @@ export const PaymentFilterProvider = ({ children }: PaymentFilterProviderProps) 
     setResetKey((key) => key + 1);
   };
 
+  const applyFilters = (next: Filter) => {
+    setFilters(next);
+    setResetKey((key) => key + 1);
+  };
+
   const getAllAppliedFilters = (): string[] => {
     const allFilters = [...appliedFilters];
     if (appliedTimesheet) {
@@ -100,6 +108,7 @@ export const PaymentFilterProvider = ({ children }: PaymentFilterProviderProps) 
     paidBillsResponse: billsResponse,
     filters,
     setFilters,
+    applyFilters,
     resetKey,
   };
 

@@ -86,10 +86,6 @@
   margin-right: layout.$spacing-01;
 }
 
-.summaryTitle {
-  margin: layout.$spacing-06 layout.$spacing-05 layout.$spacing-03;
-}
-
 .noWrap {
   white-space: nowrap;
 }
@@ -199,12 +195,38 @@
   border-top: 1px solid colors.$gray-30;
 }
 
-// both summary tables share column widths so their totals line up
-.totalsTable {
-  table-layout: fixed;
+.breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: layout.$spacing-05;
+  padding: layout.$spacing-05;
+}
 
-  th:first-child,
-  td:first-child {
-    width: 60%;
+.breakdownToolbar {
+  display: flex;
+  align-items: center;
+  gap: layout.$spacing-05;
+}
+
+.groupSwitcher {
+  max-width: 40rem;
+}
+
+.share {
+  display: inline-flex;
+  align-items: center;
+  gap: layout.$spacing-03;
+}
+
+.shareBar {
+  display: inline-block;
+  width: layout.$spacing-10;
+  height: layout.$spacing-03;
+  background-color: colors.$gray-20;
+
+  > span {
+    display: block;
+    height: 100%;
+    background-color: colors.$blue-60;
   }
 }
