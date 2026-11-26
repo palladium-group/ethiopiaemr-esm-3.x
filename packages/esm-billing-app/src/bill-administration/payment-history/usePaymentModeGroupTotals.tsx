@@ -6,7 +6,9 @@ import { usePaymentFilterContext } from './usePaymentFilterContext';
 type GroupTotal = { type: string; total: number };
 
 const toGroupTotals = (totals: Record<string, number>): Array<GroupTotal> =>
-  Object.entries(totals).map(([type, total]) => ({ type, total }));
+  Object.entries(totals)
+    .map(([type, total]) => ({ type, total }))
+    .sort((a, b) => b.total - a.total);
 
 /** Money collected per payment mode, and the value exempted per service, for the filtered bills. */
 export const usePaymentModeGroupTotals = (bills: MappedBill[] = []) => {

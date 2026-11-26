@@ -53,11 +53,14 @@ const TotalsTable = ({
       <DataTable useZebraStyles size={responsiveSize} rows={rows} headers={headers}>
         {({ rows, headers, getHeaderProps, getRowProps, getTableProps, getTableContainerProps }) => (
           <TableContainer {...getTableContainerProps()}>
-            <Table {...getTableProps()} aria-label={title}>
+            <Table {...getTableProps()} aria-label={title} className={styles.totalsTable}>
               <TableHead>
                 <TableRow>
                   {headers.map((header) => (
-                    <TableHeader key={header.key} {...getHeaderProps({ header })}>
+                    <TableHeader
+                      key={header.key}
+                      className={header.key === 'total' ? styles.numeric : undefined}
+                      {...getHeaderProps({ header })}>
                       {header.header}
                     </TableHeader>
                   ))}
@@ -67,7 +70,9 @@ const TotalsTable = ({
                 {rows.map((row) => (
                   <TableRow key={row.id} {...getRowProps({ row })}>
                     {row.cells.map((cell) => (
-                      <TableCell key={cell.id}>{cell.value}</TableCell>
+                      <TableCell key={cell.id} className={cell.info.header === 'total' ? styles.numeric : undefined}>
+                        {cell.value}
+                      </TableCell>
                     ))}
                   </TableRow>
                 ))}

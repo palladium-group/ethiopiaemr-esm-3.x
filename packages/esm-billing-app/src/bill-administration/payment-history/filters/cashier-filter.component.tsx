@@ -32,10 +32,6 @@ export const CashierFilter: React.FC = () => {
 
   const initialSelectedItems = cashierSelectOptions.filter((option) => filters.cashiers?.includes(option.id));
 
-  if (uniqueCashiers.length === 0) {
-    return null;
-  }
-
   return (
     <div style={{ width: '15rem' }}>
       <MultiSelect
@@ -43,6 +39,8 @@ export const CashierFilter: React.FC = () => {
         label={t('cashier', 'Cashier')}
         titleText={t('cashier', 'Cashier')}
         items={cashierSelectOptions}
+        // stays in place while empty so the filter row doesn't jump when bills load
+        disabled={cashierSelectOptions.length === 0}
         initialSelectedItems={initialSelectedItems}
         itemToString={(item) => (item ? item.text : '')}
         selectionFeedback="top-after-reopen"

@@ -26,10 +26,10 @@ const PaymentDashboard = () => {
               <Tab renderIcon={CloudMonitoring}>{t('paymentModeSummary', 'Payment Mode Summary')}</Tab>
             </TabList>
             <TabPanels>
-              <TabPanel>
+              <TabPanel className={styles.tabPanel}>
                 <PaymentHistoryViewer />
               </TabPanel>
-              <TabPanel>
+              <TabPanel className={styles.tabPanel}>
                 <PaymentMethodDistribution />
               </TabPanel>
             </TabPanels>

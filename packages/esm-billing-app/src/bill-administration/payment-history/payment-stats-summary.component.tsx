@@ -45,7 +45,20 @@ export const PaymentStatsSummary = () => {
   const stats = useMemo(() => summarizeBills(bills), [bills]);
 
   if (isLoading) {
-    return <SkeletonText paragraph lineCount={3} />;
+    return (
+      <section className={styles.statsSummary} aria-busy="true">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Tile key={index} className={styles.statTile}>
+            <SkeletonText paragraph lineCount={3} />
+          </Tile>
+        ))}
+      </section>
+    );
+  }
+
+  // nothing to sum; the list below already says there are no transactions
+  if (stats.bills === 0) {
+    return null;
   }
 
   return (

@@ -87,7 +87,7 @@
 }
 
 .summaryTitle {
-  margin: layout.$spacing-05;
+  margin: layout.$spacing-06 layout.$spacing-05 layout.$spacing-03;
 }
 
 .noWrap {
@@ -151,8 +151,25 @@
 
 .statsSummary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: layout.$spacing-05;
+
+  // five tiles don't split evenly: below desktop, Collected takes a full row above two pairs
+  @media (max-width: 66rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > :first-child {
+      grid-column: span 2;
+    }
+  }
+
+  @media (max-width: 42rem) {
+    grid-template-columns: minmax(0, 1fr);
+
+    > :first-child {
+      grid-column: auto;
+    }
+  }
 }
 
 .statTile {
@@ -165,4 +182,29 @@
 .statValue {
   @include type.type-style('heading-04');
   white-space: nowrap;
+}
+
+// scoped under the data table so it beats Carbon's own left alignment
+:global(.cds--data-table) {
+  td.numeric,
+  th.numeric,
+  th.numeric :global(.cds--table-header-label) {
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+.totalsRow td {
+  font-weight: 600;
+  border-top: 1px solid colors.$gray-30;
+}
+
+// both summary tables share column widths so their totals line up
+.totalsTable {
+  table-layout: fixed;
+
+  th:first-child,
+  td:first-child {
+    width: 60%;
+  }
 }

@@ -24,7 +24,9 @@ import styles from './payment-history.scss';
 export const itemTotal = (item: LineItem) => item.price * item.quantity;
 /** Short, single-line bill date; MappedBill.dateCreated is the long form that wraps in table cells. */
 export const formatBillDate = (bill: MappedBill) =>
-  bill.dateCreatedUnformatted ? formatDate(parseDate(bill.dateCreatedUnformatted), { mode: 'standard' }) : '--';
+  bill.dateCreatedUnformatted
+    ? formatDate(parseDate(bill.dateCreatedUnformatted), { mode: 'standard', noToday: true, time: false })
+    : '--';
 
 /** Side drawer with a bill's services (grouped by how they were settled) and its payments. */
 export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose: () => void }) => {
@@ -93,16 +95,16 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                       <TableHead>
                         <TableRow>
                           <TableHeader>{t('service', 'Service')}</TableHeader>
-                          <TableHeader>{t('quantity', 'Quantity')}</TableHeader>
-                          <TableHeader>{t('amount', 'Amount')}</TableHeader>
+                          <TableHeader className={styles.numeric}>{t('quantity', 'Quantity')}</TableHeader>
+                          <TableHeader className={styles.numeric}>{t('amount', 'Amount')}</TableHeader>
                         </TableRow>
                       </TableHead>
                       <TableBody>
                         {items.map((item) => (
                           <TableRow key={item.uuid}>
                             <TableCell>{item.billableService}</TableCell>
-                            <TableCell>{item.quantity}</TableCell>
-                            <TableCell className={styles.noWrap}>{format(itemTotal(item))}</TableCell>
+                            <TableCell className={styles.numeric}>{item.quantity}</TableCell>
+                            <TableCell className={styles.numeric}>{format(itemTotal(item))}</TableCell>
                           </TableRow>
                         ))}
                         <TableRow>
@@ -110,7 +112,7 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                             <strong>{t('total', 'Total')}</strong>
                           </TableCell>
                           <TableCell />
-                          <TableCell className={styles.noWrap}>
+                          <TableCell className={styles.numeric}>
                             <strong>{format(items.reduce((sum, item) => sum + itemTotal(item), 0))}</strong>
                           </TableCell>
                         </TableRow>
@@ -126,7 +128,7 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                       <TableRow>
                         <TableHeader>{t('billDate', 'Date')}</TableHeader>
                         <TableHeader>{t('paymentMode', 'Payment Mode')}</TableHeader>
-                        <TableHeader>{t('amount', 'Amount')}</TableHeader>
+                        <TableHeader className={styles.numeric}>{t('amount', 'Amount')}</TableHeader>
                         <TableHeader>{t('reference', 'Reference')}</TableHeader>
                       </TableRow>
                     </TableHead>
@@ -137,7 +139,7 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                             {formatDatetime(new Date(payment.dateCreated), { mode: 'standard', noToday: true })}
                           </TableCell>
                           <TableCell>{payment.instanceType?.name}</TableCell>
-                          <TableCell className={styles.noWrap}>{format(payment.amountTendered)}</TableCell>
+                          <TableCell className={styles.numeric}>{format(payment.amountTendered)}</TableCell>
                           <TableCell>{payment.attributes.map(({ value }) => value).join(', ') || '--'}</TableCell>
                         </TableRow>
                       ))}
@@ -146,7 +148,7 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                           <strong>{t('total', 'Total')}</strong>
                         </TableCell>
                         <TableCell />
-                        <TableCell className={styles.noWrap}>
+                        <TableCell className={styles.numeric}>
                           <strong>
                             {format(bill.payments.reduce((sum, payment) => sum + payment.amountTendered, 0))}
                           </strong>

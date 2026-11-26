@@ -25,6 +25,8 @@ import { isExemptedItem } from './filters/bill-filter';
 import { BillDetailsDrawer, formatBillDate, itemTotal } from './bill-details-drawer.component';
 import styles from './payment-history.scss';
 
+const NUMERIC_COLUMNS = ['serviceCount', 'paymentCount', 'billedAmount', 'totalAmount', 'exemptedAmount'];
+
 export const PaymentHistoryTable = ({
   headers,
   rows = [],
@@ -64,9 +66,19 @@ export const PaymentHistoryTable = ({
   const { pageSizes } = usePaginationInfo(pageSize, rows.length, currentPage, results.length);
 
   const paid = (row: MappedBill) => row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0);
+  const billed = (row: MappedBill) => row.lineItems.reduce((acc, item) => acc + itemTotal(item), 0);
+  const exempted = (row: MappedBill) =>
+    row.lineItems.filter(isExemptedItem).reduce((acc, item) => acc + itemTotal(item), 0);
+  // totals of every bill matching the filters and search, not just this page
+  const totals = {
+    billedAmount: formatCurrency(searchResults.reduce((acc, row) => acc + billed(row), 0)),
+    totalAmount: formatCurrency(searchResults.reduce((acc, row) => acc + paid(row), 0)),
+    exemptedAmount: formatCurrency(searchResults.reduce((acc, row) => acc + exempted(row), 0)),
+    serviceCount: searchResults.reduce((acc, row) => acc + row.lineItems.length, 0),
+    paymentCount: searchResults.reduce((acc, row) => acc + row.payments.length, 0),
+  };
 
   const transformedRows = results.map((row) => {
-    const exemptedItems = row.lineItems.filter(isExemptedItem);
     return {
       // the report's bill query has no numeric id; duplicate ids made DataTable repeat one bill's cells
       id: row.uuid,
@@ -80,11 +92,9 @@ export const PaymentHistoryTable = ({
       ),
       serviceCount: row.lineItems.length,
       paymentCount: row.payments.length,
-      billedAmount: formatCurrency(row.lineItems.reduce((acc, item) => acc + itemTotal(item), 0)),
+      billedAmount: formatCurrency(billed(row)),
       totalAmount: formatCurrency(paid(row)),
-      exemptedAmount: exemptedItems.length
-        ? formatCurrency(exemptedItems.reduce((acc, item) => acc + itemTotal(item), 0))
-        : '--',
+      exemptedAmount: row.lineItems.some(isExemptedItem) ? formatCurrency(exempted(row)) : '--',
     };
   });
   const openBill = rows.find((row) => row.uuid === openBillUuid);
@@ -134,19 +144,24 @@ export const PaymentHistoryTable = ({
           }}
         />
 
-        <Button size={responsiveSize} renderIcon={Download} iconDescription="Download" onClick={handleExport}>
+        <Button
+          size={responsiveSize}
+          renderIcon={Download}
+          iconDescription={t('download', 'Download')}
+          onClick={handleExport}>
           {t('download', 'Download')}
         </Button>
       </div>
       <DataTable useZebraStyles size="sm" rows={transformedRows} headers={headers}>
         {({ rows, headers, getHeaderProps, getRowProps, getTableProps, getTableContainerProps }) => (
           <TableContainer {...getTableContainerProps()}>
-            <Table {...getTableProps()} size="sm" aria-label="sample table">
+            <Table {...getTableProps()} size="sm" aria-label={t('transactionHistory', 'Transaction History')}>
               <TableHead>
                 <TableRow>
                   {headers.map((header) => (
                     <TableHeader
                       key={header.key}
+                      className={NUMERIC_COLUMNS.includes(header.key) ? styles.numeric : undefined}
                       {...getHeaderProps({
                         header,
                       })}>
@@ -167,12 +182,25 @@ export const PaymentHistoryTable = ({
                     onClick={() => setOpenBillUuid(row.id)}
                     onKeyDown={(event: React.KeyboardEvent) => event.key === 'Enter' && setOpenBillUuid(row.id)}>
                     {row.cells.map((cell) => (
-                      <TableCell key={cell.id} className={styles.noWrap}>
+                      <TableCell
+                        key={cell.id}
+                        className={NUMERIC_COLUMNS.includes(cell.info.header) ? styles.numeric : styles.noWrap}>
                         {cell.value}
                       </TableCell>
                     ))}
                   </TableRow>
                 ))}
+                <TableRow className={styles.totalsRow}>
+                  {headers.map((header, index) => (
+                    <TableCell
+                      key={header.key}
+                      className={NUMERIC_COLUMNS.includes(header.key) ? styles.numeric : styles.noWrap}>
+                      {index === 0
+                        ? t('totalBills', 'Total ({{count}} bills)', { count: searchResults.length })
+                        : totals[header.key] ?? ''}
+                    </TableCell>
+                  ))}
+                </TableRow>
               </TableBody>
             </Table>
           </TableContainer>

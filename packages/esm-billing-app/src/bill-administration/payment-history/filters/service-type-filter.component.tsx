@@ -1,6 +1,5 @@
-import { MultiSelect, SkeletonIcon } from '@carbon/react';
+import { MultiSelect } from '@carbon/react';
 import React from 'react';
-import styles from '../payment-history.scss';
 import { useBillsServiceTypes } from '../useBillServiceTypes';
 import { useTranslation } from 'react-i18next';
 import { usePaymentFilterContext } from '../usePaymentFilterContext';
@@ -13,10 +12,6 @@ export const ServiceTypeFilter = () => {
   const { allBills } = usePaymentTransactionHistory(filters);
   const { billsServiceTypes, isLoading } = useBillsServiceTypes(allBills);
 
-  if (isLoading) {
-    return <SkeletonIcon className={styles.skeletonIcon} />;
-  }
-
   const serviceTypeSelectOptions = billsServiceTypes.map((type) => ({
     id: type.uuid,
     text: type.display,
@@ -28,10 +23,6 @@ export const ServiceTypeFilter = () => {
     setFilters({ ...filters, serviceTypes: selectedServiceTypes });
   };
 
-  if (billsServiceTypes.length === 0) {
-    return null;
-  }
-
   return (
     <div style={{ width: '15rem' }}>
       <MultiSelect
@@ -39,6 +30,8 @@ export const ServiceTypeFilter = () => {
         label={t('serviceType', 'Service Type')}
         titleText={t('serviceType', 'Service Type')}
         items={serviceTypeSelectOptions}
+        // stays in place while empty so the filter row doesn't jump when bills load
+        disabled={isLoading || serviceTypeSelectOptions.length === 0}
         initialSelectedItems={initialSelectedItems}
         itemToString={(item) => (item ? item.text : '')}
         selectionFeedback="top-after-reopen"
