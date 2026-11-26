@@ -8,6 +8,7 @@ import { FilterDashboard } from './filters/filter-dashboard';
 import { PaymentHistoryViewer } from './payment-history-viewer.component';
 import PaymentMethodDistribution from './payment-method-distribution.component';
 import BillingHeader from '../../billing-header/billing-header.component';
+import { PaymentStatsSummary } from './payment-stats-summary.component';
 
 const PaymentDashboard = () => {
   const { t } = useTranslation();
@@ -15,23 +16,26 @@ const PaymentDashboard = () => {
   return (
     <PaymentFilterProvider>
       <BillingHeader title={t('paymentHistory', 'Payment History')} />
-      <FilterDashboard />
-      <Layer className={styles.paymentDashboard}>
-        <Tabs>
-          <TabList aria-label={t('listOfTabs', 'List of tabs on transactions')} contained>
-            <Tab renderIcon={Dashboard}>{t('transactionHistory', 'Transaction History')}</Tab>
-            <Tab renderIcon={CloudMonitoring}>{t('paymentModeSummary', 'Payment Mode Summary')}</Tab>
-          </TabList>
-          <TabPanels>
-            <TabPanel>
-              <PaymentHistoryViewer />
-            </TabPanel>
-            <TabPanel>
-              <PaymentMethodDistribution />
-            </TabPanel>
-          </TabPanels>
-        </Tabs>
-      </Layer>
+      <div className={styles.content}>
+        <FilterDashboard />
+        <PaymentStatsSummary />
+        <Layer className={styles.paymentDashboard}>
+          <Tabs>
+            <TabList aria-label={t('listOfTabs', 'List of tabs on transactions')} contained>
+              <Tab renderIcon={Dashboard}>{t('transactionHistory', 'Transaction History')}</Tab>
+              <Tab renderIcon={CloudMonitoring}>{t('paymentModeSummary', 'Payment Mode Summary')}</Tab>
+            </TabList>
+            <TabPanels>
+              <TabPanel>
+                <PaymentHistoryViewer />
+              </TabPanel>
+              <TabPanel>
+                <PaymentMethodDistribution />
+              </TabPanel>
+            </TabPanels>
+          </Tabs>
+        </Layer>
+      </div>
     </PaymentFilterProvider>
   );
 };

@@ -1,4 +1,5 @@
 @use '@carbon/layout';
+@use '@carbon/colors';
 
 .filterContainer {
   display: flex;
@@ -11,5 +12,6 @@
   display: flex;
   flex-direction: column;
   gap: layout.$spacing-05;
-  padding: layout.$spacing-05 layout.$spacing-05 0 layout.$spacing-05;
+  padding-bottom: layout.$spacing-06;
+  border-bottom: 1px solid colors.$gray-20;
 }

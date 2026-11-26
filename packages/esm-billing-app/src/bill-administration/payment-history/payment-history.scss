@@ -148,3 +148,21 @@
     margin-bottom: layout.$spacing-03;
   }
 }
+
+.statsSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: layout.$spacing-05;
+}
+
+.statTile {
+  display: flex;
+  flex-direction: column;
+  gap: layout.$spacing-02;
+  border: 1px solid colors.$gray-20;
+}
+
+.statValue {
+  @include type.type-style('heading-04');
+  white-space: nowrap;
+}
