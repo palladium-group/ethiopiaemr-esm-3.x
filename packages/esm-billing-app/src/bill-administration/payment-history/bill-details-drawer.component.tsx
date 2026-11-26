@@ -15,7 +15,7 @@ import {
 } from '@carbon/react';
 import { Close } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
-import { formatDate, parseDate } from '@openmrs/esm-framework';
+import { formatDate, formatDatetime, parseDate } from '@openmrs/esm-framework';
 import { LineItem, MappedBill } from '../../types';
 import { useCurrencyFormatting } from '../../helpers/currency';
 import { isExemptedItem } from './filters/bill-filter';
@@ -48,6 +48,7 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
     { label: t('exempted', 'Exempted'), items: exemptedItems },
   ].filter(({ items }) => items.length > 0);
   const title = `${t('receipt', 'Receipt')} ${bill.receiptNumber}`;
+  const payments = [...bill.payments].sort((a, b) => a.dateCreated - b.dateCreated);
 
   return (
     <>
@@ -123,14 +124,18 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                   <Table size="sm" useZebraStyles aria-label={t('payments', 'Payments')}>
                     <TableHead>
                       <TableRow>
+                        <TableHeader>{t('billDate', 'Date')}</TableHeader>
                         <TableHeader>{t('paymentMode', 'Payment Mode')}</TableHeader>
                         <TableHeader>{t('amount', 'Amount')}</TableHeader>
                         <TableHeader>{t('reference', 'Reference')}</TableHeader>
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {bill.payments.map((payment) => (
+                      {payments.map((payment) => (
                         <TableRow key={payment.uuid}>
+                          <TableCell className={styles.noWrap}>
+                            {formatDatetime(new Date(payment.dateCreated), { mode: 'standard', noToday: true })}
+                          </TableCell>
                           <TableCell>{payment.instanceType?.name}</TableCell>
                           <TableCell className={styles.noWrap}>{format(payment.amountTendered)}</TableCell>
                           <TableCell>{payment.attributes.map(({ value }) => value).join(', ') || '--'}</TableCell>
@@ -140,6 +145,7 @@ export const BillDetailsDrawer = ({ bill, onClose }: { bill: MappedBill; onClose
                         <TableCell>
                           <strong>{t('total', 'Total')}</strong>
                         </TableCell>
+                        <TableCell />
                         <TableCell className={styles.noWrap}>
                           <strong>
                             {format(bill.payments.reduce((sum, payment) => sum + payment.amountTendered, 0))}
