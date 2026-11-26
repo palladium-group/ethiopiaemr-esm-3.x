@@ -12,7 +12,6 @@ import {
   TableContainer,
   Button,
   DataTableHeader,
-  Tag,
 } from '@carbon/react';
 import { Download } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +22,7 @@ import { exportToExcel } from '../../helpers/excelExport';
 import dayjs from 'dayjs';
 import { useCurrencyFormatting } from '../../helpers/currency';
 import { isExemptedItem } from './filters/bill-filter';
+import { BillDetailsDrawer, formatBillDate, itemTotal } from './bill-details-drawer.component';
 import styles from './payment-history.scss';
 
 export const PaymentHistoryTable = ({
@@ -38,6 +38,7 @@ export const PaymentHistoryTable = ({
   const [pageSize, setPageSize] = useState(10);
   const responsiveSize = useLayoutType() !== 'tablet' ? 'sm' : 'md';
   const [searchString, setSearchString] = useState('');
+  const [openBillUuid, setOpenBillUuid] = useState<string | null>(null);
   const debouncedSearchString = useDebounce(searchString, 300);
 
   const searchResults = useMemo(() => {
@@ -51,7 +52,7 @@ export const PaymentHistoryTable = ({
         row.receiptNumber,
         row.patientName,
         row.identifier,
-        row.dateCreated,
+        formatBillDate(row),
         ...row.lineItems.map((item) => item.billableService),
         ...row.payments.map((payment) => payment.instanceType?.name),
         ...row.payments.flatMap((payment) => payment.attributes.map(({ value }) => value)),
@@ -62,38 +63,34 @@ export const PaymentHistoryTable = ({
   const { currentPage, goTo, results } = usePagination(searchResults, pageSize);
   const { pageSizes } = usePaginationInfo(pageSize, rows.length, currentPage, results.length);
 
+  const paid = (row: MappedBill) => row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0);
+
   const transformedRows = results.map((row) => {
+    const exemptedItems = row.lineItems.filter(isExemptedItem);
     return {
-      ...row,
       // the report's bill query has no numeric id; duplicate ids made DataTable repeat one bill's cells
       id: row.uuid,
-      billingService: row.lineItems.map((item, index) => (
-        <span key={item.uuid}>
-          {index > 0 && ', '}
-          {item.billableService}
-          {isExemptedItem(item) && (
-            <Tag type="purple" size="sm" className={styles.exemptedTag}>
-              {t('exempted', 'Exempted')}
-            </Tag>
-          )}
-        </span>
-      )),
-      totalAmount: formatCurrency(row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0)),
-      referenceCodes: row.payments
-        .map(({ attributes }) => attributes.map(({ value }) => value).join(', '))
-        .filter((code) => code !== '')
-        .join(', '),
+      dateCreated: formatBillDate(row),
+      receiptNumber: row.receiptNumber,
+      patientName: (
+        <>
+          <div>{row.patientName}</div>
+          <div className={styles.secondaryText}>{row.identifier}</div>
+        </>
+      ),
+      serviceCount: row.lineItems.length,
+      paymentCount: row.payments.length,
+      billedAmount: formatCurrency(row.lineItems.reduce((acc, item) => acc + itemTotal(item), 0)),
+      totalAmount: formatCurrency(paid(row)),
+      exemptedAmount: exemptedItems.length
+        ? formatCurrency(exemptedItems.reduce((acc, item) => acc + itemTotal(item), 0))
+        : '--',
     };
   });
+  const openBill = rows.find((row) => row.uuid === openBillUuid);
 
   const handleExport = () => {
-    const dataForExport = rows.map((row) => {
-      return {
-        ...row,
-        totalAmount: formatCurrency(row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0)),
-      };
-    });
-    const data = dataForExport.map((row) => {
+    const data = rows.map((row) => {
       return {
         'Receipt Number': row.receiptNumber,
         'Patient ID': row.identifier,
@@ -101,16 +98,14 @@ export const PaymentHistoryTable = ({
         'Mode of Payment': row.payments
           .map((payment: (typeof row.payments)[0]) => payment.instanceType.name)
           .join(', '),
-        'Total Amount Due': row.lineItems.reduce((acc, item) => acc + item.price, 0),
+        'Total Amount Due': row.lineItems.reduce((acc, item) => acc + itemTotal(item), 0),
         'Date of Payment': row.payments.length ? dayjs(row.payments[0].dateCreated).format('DD-MM-YYYY') : '',
-        'Total Amount Paid': row.payments.reduce((acc, payment) => acc + payment.amountTendered, 0),
+        'Total Amount Paid': paid(row),
         'Exempted Services': row.lineItems
           .filter(isExemptedItem)
           .map((item) => item.billableService)
           .join(', '),
-        'Total Amount Exempted': row.lineItems
-          .filter(isExemptedItem)
-          .reduce((acc, item) => acc + item.price * item.quantity, 0),
+        'Total Amount Exempted': row.lineItems.filter(isExemptedItem).reduce((acc, item) => acc + itemTotal(item), 0),
         'Reason/Reference': row.payments
           .map(({ attributes }) => attributes.map(({ value }) => value).join(' '))
           .filter((code) => code !== '')
@@ -166,9 +161,15 @@ export const PaymentHistoryTable = ({
                     key={row.id}
                     {...getRowProps({
                       row,
-                    })}>
+                    })}
+                    className={styles.clickableRow}
+                    tabIndex={0}
+                    onClick={() => setOpenBillUuid(row.id)}
+                    onKeyDown={(event: React.KeyboardEvent) => event.key === 'Enter' && setOpenBillUuid(row.id)}>
                     {row.cells.map((cell) => (
-                      <TableCell key={cell.id}>{cell.value}</TableCell>
+                      <TableCell key={cell.id} className={styles.noWrap}>
+                        {cell.value}
+                      </TableCell>
                     ))}
                   </TableRow>
                 ))}
@@ -194,6 +195,7 @@ export const PaymentHistoryTable = ({
           }}
         />
       )}
+      {openBill && <BillDetailsDrawer bill={openBill} onClose={() => setOpenBillUuid(null)} />}
     </div>
   );
 };
