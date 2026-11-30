@@ -87,7 +87,7 @@ export const useBills = (
   const fromDate = dayjs(startingDate).format('YYYY-MM-DD');
   const toDate = dayjs(endDate).format('YYYY-MM-DD');
 
-  const url = `${restBaseUrl}/cashier/bill?status=${billStatus}&v=custom:(uuid,display,status,voided,voidReason,adjustedBy,cashPoint:(uuid,name),cashier:(uuid,display),dateCreated,lineItems,payments,patient:(uuid,display))&createdOnOrAfter=${fromDate}&createdOnOrBefore=${toDate}`;
+  const url = `${restBaseUrl}/cashier/bill?status=${billStatus}&v=custom:(uuid,display,receiptNumber,status,voided,voidReason,adjustedBy,cashPoint:(uuid,name),cashier:(uuid,display),dateCreated,lineItems,payments,patient:(uuid,display))&createdOnOrAfter=${fromDate}&createdOnOrBefore=${toDate}`;
 
   // The endpoint is paginated; fetch every page so totals and lists are not cut off at the first page.
   const {

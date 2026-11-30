@@ -1,5 +1,4 @@
+// the filters join the dashboard's wrapping row, so they wrap instead of overflowing on narrow screens
 .filterContainer {
-  display: flex;
-  gap: 1rem;
-  justify-content: flex-start;
+  display: contents;
 }
