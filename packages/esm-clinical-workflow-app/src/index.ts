@@ -28,6 +28,7 @@ import admitPatientActionButtonComponent from './patient-chart/admit-patient-act
 import admissionDischargeActionButtonComponent from './patient-chart/admission-discharge-action-button.component';
 import confirmDischargeActionButtonComponent from './patient-chart/confirm-discharge-action-button.component';
 import FinishServiceButton from './patient-chart/finish-service-button.extension';
+import PatientBannerQueueEntryStatus from './patient-chart/patient-banner-queue-entry-status.extension';
 import AddPatientToWardSiderailButton from './ward/add-patient-to-ward-siderail-button.component';
 import { subscribeAdmittedPatientsSlotSync } from './ward/admitted-patients/sync-admitted-patients-slot';
 import { registerAdmitWorkspaceOverride } from './ward/admit-to-inpatient/register-admit-workspace-override';
@@ -257,6 +258,11 @@ export const generateBedFeeBillDialog = getAsyncLifecycle(
 
 export const finishServiceButton = getSyncLifecycle(FinishServiceButton, {
   featureName: 'finish-service-button',
+  moduleName,
+});
+
+export const patientBannerQueueEntryStatusShadow = getSyncLifecycle(PatientBannerQueueEntryStatus, {
+  featureName: 'patient-banner-queue-entry-status',
   moduleName,
 });
 

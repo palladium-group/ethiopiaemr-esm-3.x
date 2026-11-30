@@ -168,6 +168,13 @@
       "offline": true
     },
     {
+      "name": "queue-patient-info-queue-entry-status-shadow",
+      "component": "patientBannerQueueEntryStatusShadow",
+      "slot": "patient-banner-tags-slot",
+      "online": true,
+      "offline": true
+    },
+    {
       "name": "start-visit-button2",
       "component": "startVisitActionButton",
       "slot": "patient-actions-slot",
