@@ -1,10 +1,24 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { showModal, useConfig, userHasAccess, useSession, useVisit } from '@openmrs/esm-framework';
+import {
+  detach,
+  getExtensionNameFromId,
+  getGlobalStore,
+  showModal,
+  useConfig,
+  userHasAccess,
+  useSession,
+  useVisit,
+} from '@openmrs/esm-framework';
 import { Permissions } from '../permission/permissions.constants';
 import type { QueueEntry } from '../types';
 import { useActiveQueueEntry } from './finish-service.resource';
 import PatientBannerQueueEntryStatus from './patient-banner-queue-entry-status.extension';
+import {
+  patientBannerTagsSlotName,
+  subscribePatientBannerTagsSlotSync,
+  upstreamQueueStatusExtensionId,
+} from './sync-patient-banner-tags-slot';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (_key: string, defaultValue: string) => defaultValue }),
@@ -12,6 +26,9 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@openmrs/esm-framework', () => ({
   ...jest.requireActual('@openmrs/esm-framework'),
+  detach: jest.fn(),
+  getExtensionNameFromId: jest.fn((id: string) => id.split('#')[0]),
+  getGlobalStore: jest.fn(),
   isDesktop: jest.fn(() => true),
   showModal: jest.fn(),
   useConfig: jest.fn(),
@@ -76,5 +93,44 @@ describe('PatientBannerQueueEntryStatus', () => {
     expect(screen.getByText('OPD 1')).toBeInTheDocument();
     expect(screen.getByText('Normal')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
+  });
+});
+
+describe('subscribePatientBannerTagsSlotSync', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getExtensionNameFromId as jest.Mock).mockImplementation((id: string) => id.split('#')[0]);
+  });
+
+  it('detaches upstream queue status extension on startup and on late attach', () => {
+    let listener: (() => void) | undefined;
+    let state = {
+      slots: {
+        [patientBannerTagsSlotName]: {
+          attachedIds: [upstreamQueueStatusExtensionId, 'queue-patient-info-queue-entry-status-shadow'],
+        },
+      },
+    };
+    (getGlobalStore as jest.Mock).mockReturnValue({
+      getState: () => state,
+      subscribe: jest.fn((cb: () => void) => {
+        listener = cb;
+        return jest.fn();
+      }),
+    });
+
+    subscribePatientBannerTagsSlotSync();
+    expect(detach).toHaveBeenCalledWith(patientBannerTagsSlotName, upstreamQueueStatusExtensionId);
+
+    (detach as jest.Mock).mockClear();
+    state = {
+      slots: {
+        [patientBannerTagsSlotName]: {
+          attachedIds: [`${upstreamQueueStatusExtensionId}#1`, 'queue-patient-info-queue-entry-status-shadow'],
+        },
+      },
+    };
+    listener?.();
+    expect(detach).toHaveBeenCalledWith(patientBannerTagsSlotName, `${upstreamQueueStatusExtensionId}#1`);
   });
 });
