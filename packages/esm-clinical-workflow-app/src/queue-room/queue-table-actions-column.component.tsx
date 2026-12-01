@@ -1,7 +1,16 @@
 import React, { useMemo } from 'react';
 import { Button, OverflowMenu, OverflowMenuItem } from '@carbon/react';
 import { useTranslation } from 'react-i18next';
-import { isDesktop, showModal, showSnackbar, useConfig, useLayoutType } from '@openmrs/esm-framework';
+import {
+  isDesktop,
+  showModal,
+  showSnackbar,
+  useConfig,
+  useLayoutType,
+  userHasAccess,
+  useSession,
+} from '@openmrs/esm-framework';
+import { Permissions } from '../permission/permissions.constants';
 import type { QueueEntry } from '../types';
 import { useMutateServiceQueueEntries } from './service-queue-entries.resource';
 import { serveQueueEntry } from './service-queues-api.resource';
@@ -32,6 +41,8 @@ type ActionProps = {
 
 function useActionPropsByKey() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canManageQueueEntries = userHasAccess(Permissions.ManageQueueEntries, session?.user);
   const {
     concepts: { defaultStatusConceptUuid },
     visitQueueNumberAttributeUuid,
@@ -92,6 +103,7 @@ function useActionPropsByKey() {
         onClick: (queueEntry: QueueEntry) => {
           openModal('ethiopia-move-queue-entry-modal', queueEntry);
         },
+        showIf: () => canManageQueueEntries,
       },
       transition: {
         label: 'transition',
@@ -147,7 +159,7 @@ function useActionPropsByKey() {
         showIf: (queueEntry: QueueEntry) => !!queueEntry.previousQueueEntry,
       },
     };
-  }, [defaultStatusConceptUuid, mutateQueueEntries, t, visitQueueNumberAttributeUuid]);
+  }, [canManageQueueEntries, defaultStatusConceptUuid, mutateQueueEntries, t, visitQueueNumberAttributeUuid]);
 
   return actionPropsByKey;
 }
