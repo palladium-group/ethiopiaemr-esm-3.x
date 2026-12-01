@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OverflowMenuItem } from '@carbon/react';
-import { showSnackbar, useConfig, userHasAccess, useSession, useVisit } from '@openmrs/esm-framework';
+import { showSnackbar, useConfig, userHasAccess, useSession } from '@openmrs/esm-framework';
 import { useLaunchWorkspaceRequiringVisit, usePatientChartStore } from '@openmrs/esm-patient-common-lib';
 import type { ClinicalWorkflowConfig } from '../config-schema';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../patient-notes/visit-main-diagnosis.resource';
 import { Permissions } from '../permission/permissions.constants';
 import styles from './action-button.scss';
+import { usePatientChartAdmissionStatus } from './use-patient-chart-admission-status';
 
 interface AdmitPatientOverflowMenuItemProps {
   patient: fhir.Patient;
@@ -18,6 +19,7 @@ interface AdmitPatientOverflowMenuItemProps {
 
 /**
  * Patient summary overflow action that opens the admission request form directly.
+ * Unavailable when an admission request is already pending or the patient is currently admitted.
  */
 const AdmitPatientOverflowMenuItem: React.FC<AdmitPatientOverflowMenuItemProps> = ({ patient, closeMenu }) => {
   const { t } = useTranslation();
@@ -26,7 +28,16 @@ const AdmitPatientOverflowMenuItem: React.FC<AdmitPatientOverflowMenuItemProps> 
   const patientUuid = patient?.id ?? '';
   const isDeceased = Boolean(patient?.deceasedDateTime);
   const { visitContext, patient: chartPatient } = usePatientChartStore(patientUuid);
-  const { activeVisit, isValidating: isLoadingActiveVisit } = useVisit(patientUuid || null);
+  const {
+    activeVisit,
+    isValidatingVisit,
+    isLoadingVisit,
+    isLoadingEmrConfiguration,
+    isLoadingAdmissionRequest,
+    isPatientAdmitted,
+    hasPendingAdmissionRequest,
+    refresh,
+  } = usePatientChartAdmissionStatus(patientUuid);
   const { visitWithEncounters, isLoading: isLoadingVisitDiagnoses } = useActiveVisitWithEncounters(
     patientUuid,
     activeVisit?.uuid,
@@ -36,17 +47,26 @@ const AdmitPatientOverflowMenuItem: React.FC<AdmitPatientOverflowMenuItemProps> 
     () => collectVisitPrimaryConceptUuids(visitWithEncounters).length > 0,
     [visitWithEncounters],
   );
-  const isCheckingPrimaryDiagnosis = Boolean(activeVisit?.uuid) && (isLoadingActiveVisit || isLoadingVisitDiagnoses);
-  const isAdmitDisabled = isCheckingPrimaryDiagnosis || !hasPrimaryDiagnosis;
-  const primaryDiagnosisRequiredMessage = t(
-    'admitPatientRequiresPrimaryDiagnosis',
-    'A primary diagnosis must be set on the current visit before admitting a patient',
-  );
+  const isCheckingPrimaryDiagnosis = Boolean(activeVisit?.uuid) && (isValidatingVisit || isLoadingVisitDiagnoses);
+  const isAdmitStatusLoading =
+    isLoadingVisit ||
+    isLoadingAdmissionRequest ||
+    (isLoadingEmrConfiguration && !isPatientAdmitted && !hasPendingAdmissionRequest);
+  const isAdmitBlocked = isPatientAdmitted || hasPendingAdmissionRequest;
+  const isAdmitDisabled = isCheckingPrimaryDiagnosis || isAdmitStatusLoading || !hasPrimaryDiagnosis || isAdmitBlocked;
+  const admitDisabledMessage = isPatientAdmitted
+    ? t('patientAlreadyAdmitted', 'This patient is already admitted')
+    : hasPendingAdmissionRequest
+    ? t('admissionRequestAlreadyPending', 'An admission request is already pending for this patient')
+    : t(
+        'admitPatientRequiresPrimaryDiagnosis',
+        'A primary diagnosis must be set on the current visit before admitting a patient',
+      );
 
   const launchAdmissionRequestForm = useLaunchWorkspaceRequiringVisit(patientUuid, 'patient-form-entry-workspace');
 
   const handleClick = useCallback(() => {
-    if (!hasPrimaryDiagnosis) {
+    if (!hasPrimaryDiagnosis || isAdmitBlocked) {
       return;
     }
 
@@ -64,6 +84,9 @@ const AdmitPatientOverflowMenuItem: React.FC<AdmitPatientOverflowMenuItemProps> 
       workspaceTitle: admissionRequestFormName || t('admitPatient', 'Admit Patient'),
       form: { uuid: admissionRequestFormUuid },
       encounterUuid: '',
+      handlePostResponse: () => {
+        refresh();
+      },
     };
 
     const groupProps = {
@@ -80,8 +103,10 @@ const AdmitPatientOverflowMenuItem: React.FC<AdmitPatientOverflowMenuItemProps> 
     chartPatient,
     closeMenu,
     hasPrimaryDiagnosis,
+    isAdmitBlocked,
     launchAdmissionRequestForm,
     patientUuid,
+    refresh,
     t,
     visitContext,
   ]);
@@ -102,9 +127,9 @@ const AdmitPatientOverflowMenuItem: React.FC<AdmitPatientOverflowMenuItemProps> 
     />
   );
 
-  if (isAdmitDisabled && !isCheckingPrimaryDiagnosis) {
+  if (isAdmitDisabled && !isCheckingPrimaryDiagnosis && !isAdmitStatusLoading) {
     return (
-      <span className={styles.menuitemTooltipWrapper} title={primaryDiagnosisRequiredMessage}>
+      <span className={styles.menuitemTooltipWrapper} title={admitDisabledMessage}>
         {menuItem}
       </span>
     );

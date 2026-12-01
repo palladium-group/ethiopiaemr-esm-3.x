@@ -1,11 +1,12 @@
 import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OverflowMenuItem } from '@carbon/react';
-import { showSnackbar, useConfig, userHasAccess, useSession, useVisit } from '@openmrs/esm-framework';
+import { showSnackbar, useConfig, userHasAccess, useSession } from '@openmrs/esm-framework';
 import { useLaunchWorkspaceRequiringVisit, usePatientChartStore } from '@openmrs/esm-patient-common-lib';
 import type { ClinicalWorkflowConfig } from '../config-schema';
 import { Permissions } from '../permission/permissions.constants';
 import styles from './action-button.scss';
+import { usePatientChartAdmissionStatus } from './use-patient-chart-admission-status';
 
 interface AdmissionDischargeOverflowMenuItemProps {
   patient: fhir.Patient;
@@ -14,7 +15,7 @@ interface AdmissionDischargeOverflowMenuItemProps {
 
 /**
  * Patient chart overflow action that opens the Admission Discharge form.
- * Enabled only when the patient has an active inpatient visit.
+ * Enabled only for an active inpatient visit that has not already been discharged.
  */
 const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMenuItemProps> = ({
   patient,
@@ -27,21 +28,25 @@ const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMen
   const patientUuid = patient?.id ?? '';
   const isDeceased = Boolean(patient?.deceasedDateTime);
   const { visitContext, patient: chartPatient } = usePatientChartStore(patientUuid);
-  const { activeVisit, isLoading: isLoadingActiveVisit } = useVisit(patientUuid || null);
+  const { activeVisit, isLoadingVisit, isLoadingEmrConfiguration, isDischarged, refresh } =
+    usePatientChartAdmissionStatus(patientUuid);
 
   const isInpatientVisit = Boolean(
     activeVisit?.visitType?.uuid && activeVisit.visitType.uuid === inPatientVisitTypeUuid,
   );
-  const isDischargeDisabled = isLoadingActiveVisit || !isInpatientVisit;
-  const inpatientVisitRequiredMessage = t(
-    'admissionDischargeRequiresInpatientVisit',
-    'An active inpatient visit is required before discharging a patient',
-  );
+  const isDischargeStatusLoading = isLoadingVisit || (isLoadingEmrConfiguration && !isDischarged);
+  const isDischargeDisabled = isDischargeStatusLoading || !isInpatientVisit || isDischarged;
+  const dischargeDisabledMessage = isDischarged
+    ? t('patientAlreadyDischarged', 'This patient has already been discharged')
+    : t(
+        'admissionDischargeRequiresInpatientVisit',
+        'An active inpatient visit is required before discharging a patient',
+      );
 
   const launchAdmissionDischargeForm = useLaunchWorkspaceRequiringVisit(patientUuid, 'patient-form-entry-workspace');
 
   const handleClick = useCallback(() => {
-    if (!isInpatientVisit) {
+    if (!isInpatientVisit || isDischarged) {
       return;
     }
 
@@ -59,6 +64,9 @@ const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMen
       workspaceTitle: inpatientDischargeFormName || t('dischargePatient', 'Discharge Patient'),
       form: { uuid: inpatientDischargeFormUuid },
       encounterUuid: '',
+      handlePostResponse: () => {
+        refresh();
+      },
     };
 
     const groupProps = {
@@ -74,9 +82,11 @@ const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMen
     closeMenu,
     inpatientDischargeFormName,
     inpatientDischargeFormUuid,
+    isDischarged,
     isInpatientVisit,
     launchAdmissionDischargeForm,
     patientUuid,
+    refresh,
     t,
     visitContext,
   ]);
@@ -97,9 +107,9 @@ const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMen
     />
   );
 
-  if (isDischargeDisabled && !isLoadingActiveVisit) {
+  if (isDischargeDisabled && !isDischargeStatusLoading) {
     return (
-      <span className={styles.menuitemTooltipWrapper} title={inpatientVisitRequiredMessage}>
+      <span className={styles.menuitemTooltipWrapper} title={dischargeDisabledMessage}>
         {menuItem}
       </span>
     );

@@ -3,13 +3,16 @@ import { useMemo } from 'react';
 import useSWRImmutable from 'swr/immutable';
 
 interface EmrApiConfigurationResponse {
+  admissionEncounterType?: OpenmrsResource;
   bedAssignmentEncounterType: OpenmrsResource;
   clinicianEncounterRole: OpenmrsResource;
   exitFromInpatientEncounterType?: OpenmrsResource;
+  transferWithinHospitalEncounterType?: OpenmrsResource;
 }
 
 const customRep =
-  'custom:bedAssignmentEncounterType:(uuid),clinicianEncounterRole:(uuid),exitFromInpatientEncounterType:(uuid,display)';
+  'custom:admissionEncounterType:(uuid),transferWithinHospitalEncounterType:(uuid),' +
+  'bedAssignmentEncounterType:(uuid),clinicianEncounterRole:(uuid),exitFromInpatientEncounterType:(uuid,display)';
 
 export function useEmrConfiguration() {
   const swrData = useSWRImmutable<FetchResponse<EmrApiConfigurationResponse>>(
