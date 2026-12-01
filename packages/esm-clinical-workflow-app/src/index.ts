@@ -29,6 +29,7 @@ import admissionDischargeActionButtonComponent from './patient-chart/admission-d
 import confirmDischargeActionButtonComponent from './patient-chart/confirm-discharge-action-button.component';
 import FinishServiceButton from './patient-chart/finish-service-button.extension';
 import PatientBannerQueueEntryStatus from './patient-chart/patient-banner-queue-entry-status.extension';
+import { subscribePatientBannerTagsSlotSync } from './patient-chart/sync-patient-banner-tags-slot';
 import AddPatientToWardSiderailButton from './ward/add-patient-to-ward-siderail-button.component';
 import { subscribeAdmittedPatientsSlotSync } from './ward/admitted-patients/sync-admitted-patients-slot';
 import { registerAdmitWorkspaceOverride } from './ward/admit-to-inpatient/register-admit-workspace-override';
@@ -96,6 +97,7 @@ export function startupApp() {
   subscribeAppointmentCheckInQueueSync();
   subscribeVisitCheckoutAppointmentSync();
   subscribeQueueTransitionSync();
+  subscribePatientBannerTagsSlotSync();
 }
 
 export const root = getAsyncLifecycle(() => import('./root.component'), options);
