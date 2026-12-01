@@ -28,12 +28,7 @@ import admitPatientActionButtonComponent from './patient-chart/admit-patient-act
 import admissionDischargeActionButtonComponent from './patient-chart/admission-discharge-action-button.component';
 import confirmDischargeActionButtonComponent from './patient-chart/confirm-discharge-action-button.component';
 import FinishServiceButton from './patient-chart/finish-service-button.extension';
-import AddPatientToWardSiderailButton from './ward/add-patient-to-ward-siderail-button.component';
-import { subscribeAdmittedPatientsSlotSync } from './ward/admitted-patients/sync-admitted-patients-slot';
-import { registerAdmitWorkspaceOverride } from './ward/admit-to-inpatient/register-admit-workspace-override';
 import { registerCreateQueueEntryWorkspaceOverride } from './queue-room/create-queue-entry/register-create-queue-entry-override';
-import { subscribeAwaitingAdmissionSlotSync } from './ward/awaiting-admission/sync-awaiting-admission-slot';
-import { subscribeDischargeInSlotSync } from './ward/discharge-in/sync-discharge-in-slot';
 import ImmunizationRegisterActionButton from './patient-immunization/immunization-register-action-button.component';
 import { configSchema, type ClinicalWorkflowConfig } from './config-schema';
 import { registerTriageDashboardExtensionsFromConfig } from './triage/register-triage-dashboard-extensions';
@@ -85,11 +80,7 @@ export function startupApp() {
   removeCoreButton();
   workspace2Store.subscribe(removeCoreButton);
 
-  subscribeAdmittedPatientsSlotSync();
-  registerAdmitWorkspaceOverride();
   registerCreateQueueEntryWorkspaceOverride();
-  subscribeAwaitingAdmissionSlotSync();
-  subscribeDischargeInSlotSync();
   subscribeAppointmentCheckInQueueSync();
   subscribeVisitCheckoutAppointmentSync();
   subscribeQueueTransitionSync();
@@ -244,12 +235,7 @@ export const admissionDischargeActionButton = getSyncLifecycle(admissionDischarg
 });
 
 export const confirmDischargeDialog = getAsyncLifecycle(
-  () => import('./ward/discharge-confirmation/confirm-discharge-dialog.modal'),
-  options,
-);
-
-export const generateBedFeeBillDialog = getAsyncLifecycle(
-  () => import('./ward/bed-fee/generate-bed-fee-bill.modal'),
+  () => import('./patient-chart/confirm-discharge-dialog.modal'),
   options,
 );
 
@@ -257,30 +243,6 @@ export const finishServiceButton = getSyncLifecycle(FinishServiceButton, {
   featureName: 'finish-service-button',
   moduleName,
 });
-
-export const addPatientToWardSiderailButton = getSyncLifecycle(AddPatientToWardSiderailButton, options);
-
-export const ethiopiaAdmittedPatientsTable = getAsyncLifecycle(
-  () => import('./ward/admitted-patients/ethiopia-admitted-patients-table.component'),
-  options,
-);
-
-export const ethiopiaAwaitingAdmissionPatientsTable = getAsyncLifecycle(
-  () => import('./ward/awaiting-admission/ethiopia-awaiting-admission-patients-table.component'),
-  options,
-);
-
-export const ethiopiaDischargeInPatientsTable = getAsyncLifecycle(
-  () => import('./ward/discharge-in/ethiopia-discharge-in-patients-table.component'),
-  options,
-);
-
-export const ethiopiaBedSwapWorkspace = getAsyncLifecycle(() => import('./ward/bed-swap/bed-swap.workspace'), options);
-
-export const ethiopiaAdmitPatientFormWorkspace = getAsyncLifecycle(
-  () => import('./ward/admit-to-inpatient/ethiopia-admit-patient-form.workspace'),
-  options,
-);
 
 export const createQueueEntryWorkspace = getAsyncLifecycle(
   () => import('./queue-room/create-queue-entry/create-queue-entry.workspace'),

@@ -196,27 +196,6 @@
       "offline": true
     },
     {
-      "name": "add-patient-to-ward-siderail-button",
-      "component": "addPatientToWardSiderailButton",
-      "slot": "ward-ui-extension-hidden-slot"
-    },
-    {
-      "name": "ethiopia-admitted-patients-table",
-      "component": "ethiopiaAdmittedPatientsTable",
-      "slot": "ward-patients-admitted-slot"
-    },
-    {
-      "name": "ethiopia-awaiting-admission-patients-table",
-      "component": "ethiopiaAwaitingAdmissionPatientsTable",
-      "slot": "ward-patients-awaiting-admission-slot"
-    },
-    {
-      "name": "ethiopia-discharge-in-patients-table",
-      "component": "ethiopiaDischargeInPatientsTable",
-      "slot": "ward-patients-discharge-in-slot"
-    },
-
-    {
       "name": "ethiopiaemr-etl-admin-dashboard-link",
       "component": "etlAdminDashboardLink",
       "slot": "navbar-items-slot",
@@ -280,12 +259,6 @@
       "type": "clinical-form"
     },
     {
-      "name": "admit-patient-form-workspace",
-      "component": "ethiopiaAdmitPatientFormWorkspace",
-      "title": "admissionRequests",
-      "type": "admission-requests"
-    },
-    {
       "name": "create-queue-entry-workspace",
       "component": "createQueueEntryWorkspace",
       "title": "Add Patient to Queue",
@@ -307,11 +280,6 @@
       "name": "visit-notes-form-shadow-workspace",
       "component": "visitNotesFormWorkspace",
       "window": "visit-note-shadow"
-    },
-    {
-      "name": "ethiopia-bed-swap-workspace",
-      "component": "ethiopiaBedSwapWorkspace",
-      "window": "kenyaemr-esm-ward-window"
     }
   ],
   "workspaceWindows2": [
@@ -359,10 +327,6 @@
     {
       "name": "confirm-discharge-dialog",
       "component": "confirmDischargeDialog"
-    },
-    {
-      "name": "generate-bed-fee-bill-dialog",
-      "component": "generateBedFeeBillDialog"
     },
     {
       "name": "confirm-transfer-dialog",

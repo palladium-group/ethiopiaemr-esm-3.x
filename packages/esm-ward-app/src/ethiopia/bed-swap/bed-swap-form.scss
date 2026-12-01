@@ -1,0 +1,87 @@
+@use '@carbon/layout';
+@use '@carbon/type';
+@use '@openmrs/esm-styleguide/src/vars' as *;
+
+.formContainer {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  min-height: 0;
+
+  > :first-child {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+}
+
+.workspaceContent {
+  padding: layout.$spacing-05;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: #393939;
+}
+
+.formError {
+  margin-bottom: layout.$spacing-05;
+}
+
+.buttonSet {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin: 0 (-(layout.$spacing-05)) (-(layout.$spacing-05)) (-(layout.$spacing-05));
+
+  button {
+    max-width: unset !important;
+    width: 50% !important;
+
+    > svg {
+      fill: currentColor !important;
+    }
+  }
+}
+
+.radioButtonGroup {
+  margin-top: layout.$spacing-03;
+
+  fieldset {
+    flex-direction: column;
+    align-items: flex-start;
+
+    :global(.cds--radio-button-wrapper) {
+      margin-bottom: layout.$spacing-04;
+    }
+  }
+}
+
+.summaryTile {
+  margin: layout.$spacing-05 0;
+  background-color: $ui-02;
+}
+
+.notifications {
+  margin-top: layout.$spacing-05;
+}
+
+.fullWidthField {
+  width: 100%;
+
+  :global(.cds--date-picker),
+  :global(.cds--date-picker-container),
+  :global(.cds--date-picker-input__wrapper),
+  :global(.cds--date-picker-input__wrapper > *),
+  :global(.cds--date-picker.cds--date-picker--single .cds--date-picker__input),
+  :global(.cds--text-input-wrapper),
+  :global(.cds--text-input) {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+.productiveHeading02 {
+  @include type.type-style('heading-compact-02');
+  margin-bottom: layout.$spacing-03;
+}
