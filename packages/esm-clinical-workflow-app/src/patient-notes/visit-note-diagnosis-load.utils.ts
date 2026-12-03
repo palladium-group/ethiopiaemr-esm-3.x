@@ -1,4 +1,5 @@
 import { diagnosisHasMainAttribute, resolveDiagnosisAttributeTypeUuid } from './diagnosis-main.utils';
+import { getIcd11Code, type ConceptMappingWithCode } from './diagnosis-code.utils';
 import type { Diagnosis } from './types';
 
 /** Encounter diagnosis row as returned by REST (chart / diagnoses dashboard). */
@@ -7,7 +8,9 @@ export interface EncounterDiagnosisLoadRow {
   display: string;
   certainty?: string;
   rank?: number;
-  diagnosis?: { coded?: { uuid?: string } };
+  /** Code already worked out by the caller; otherwise read from `diagnosis.coded.mappings`. */
+  icd11Code?: string;
+  diagnosis?: { coded?: { uuid?: string; mappings?: ReadonlyArray<ConceptMappingWithCode> } };
   attributes?: ReadonlyArray<{
     uuid?: string;
     attributeType?: { uuid?: string; display?: string } | string;
@@ -48,6 +51,7 @@ export function partitionEncounterDiagnosesForVisitNoteForm(
   rows: ReadonlyArray<EncounterDiagnosisLoadRow>,
   patientUuid: string,
   mainDiagnosisAttributeTypeUuid: string,
+  icd11WhoConceptSourceUuid?: string,
 ): PartitionedEncounterDiagnoses {
   const activeRows = rows.filter((d) => !d.voided);
 
@@ -68,6 +72,7 @@ export function partitionEncounterDiagnosesForVisitNoteForm(
   const transformedDiagnoses: Diagnosis[] = activeRows.map((d) => {
     const codedUuid = d.diagnosis?.coded?.uuid;
     const mappedAttributes = mapEncounterAttributesToDiagnosisAttributes(d.attributes);
+    const icd11Code = d.icd11Code ?? getIcd11Code(d.diagnosis?.coded?.mappings, icd11WhoConceptSourceUuid);
 
     return {
       patient: patientUuid,
@@ -77,6 +82,7 @@ export function partitionEncounterDiagnosesForVisitNoteForm(
       certainty: d.certainty,
       rank: d.rank,
       display: d.display,
+      ...(icd11Code ? { icd11Code } : {}),
       ...(mappedAttributes?.length ? { attributes: mappedAttributes } : {}),
     };
   });

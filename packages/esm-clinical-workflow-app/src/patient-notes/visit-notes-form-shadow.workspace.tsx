@@ -54,6 +54,8 @@ import {
   type EncounterDiagnosisLoadRow,
 } from './visit-note-diagnosis-load.utils';
 import { useMainDiagnosisCandidates } from './main-diagnosis-candidate.resource';
+import { DiagnosisLabel } from './diagnosis-label.component';
+import { formatDiagnosisWithCode } from './diagnosis-code.utils';
 import {
   collectVisitPrimaryConceptUuids,
   getActiveVisitWithEncountersSwrKey,
@@ -218,6 +220,7 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
           (encounter.diagnoses ?? []) as EncounterDiagnosisLoadRow[],
           patientUuid,
           mainDiagnosisAttributeTypeUuid,
+          icd11WhoConceptSourceUuid,
         );
 
       setSelectedPrimaryDiagnoses(primaryDiagnoses);
@@ -228,7 +231,7 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
       setError(new Error(t('errorTransformingDiagnoses', 'Error transforming diagnoses')));
       createErrorHandler();
     }
-  }, [encounter, isEditing, patientUuid, t, mainDiagnosisAttributeTypeUuid]);
+  }, [encounter, isEditing, patientUuid, t, mainDiagnosisAttributeTypeUuid, icd11WhoConceptSourceUuid]);
 
   const currentImages = watch('images');
 
@@ -272,9 +275,10 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
   const mainDiagnosisResolveOptions = useMemo(
     () => ({
       esvIcd11ConceptSourceUuid,
+      icd11WhoConceptSourceUuid,
       diagnosisConceptClass: config.diagnosisConceptClass,
     }),
-    [esvIcd11ConceptSourceUuid, config.diagnosisConceptClass],
+    [esvIcd11ConceptSourceUuid, icd11WhoConceptSourceUuid, config.diagnosisConceptClass],
   );
 
   const mainCandidatesFetchEnabled =
@@ -298,7 +302,13 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
   }, [mainDiagnosisCandidatesError]);
 
   const mainDiagnosisDropdownItems = useMemo(
-    () => mainDiagnosisCandidates.map((candidate) => ({ id: candidate.uuid, label: candidate.display })),
+    () =>
+      mainDiagnosisCandidates.map((candidate) => ({
+        id: candidate.uuid,
+        label: formatDiagnosisWithCode(candidate.display, candidate.icd11Code),
+        display: candidate.display,
+        icd11Code: candidate.icd11Code,
+      })),
     [mainDiagnosisCandidates],
   );
 
@@ -318,6 +328,7 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
             fieldQuery,
             config.diagnosisConceptClass,
             restrictToIcd11Who ? icd11WhoConceptSourceUuid : undefined,
+            icd11WhoConceptSourceUuid,
           )
             .then((matchingConceptDiagnoses: Array<Concept>) => {
               if (fieldName === 'primaryDiagnosisSearch') {
@@ -352,6 +363,7 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
     (concept: Concept, certainty: string = 'PROVISIONAL'): Diagnosis => ({
       certainty,
       display: concept.display,
+      ...(concept.icd11Code ? { icd11Code: concept.icd11Code } : {}),
       diagnosis: {
         coded: concept.uuid,
       },
@@ -392,11 +404,15 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
   );
 
   const handleSelectMainDiagnosisCandidate = useCallback(
-    ({ selectedItem }: { selectedItem: { id: string; label: string } | null }) => {
+    ({ selectedItem }: { selectedItem: { id: string; label: string; display: string; icd11Code?: string } | null }) => {
       if (!selectedItem || selectedMainDiagnosis || visitHasMainOnOtherEncounter) {
         return;
       }
-      handleAddDiagnosis({ uuid: selectedItem.id, display: selectedItem.label }, 'CONFIRMED', 'main');
+      handleAddDiagnosis(
+        { uuid: selectedItem.id, display: selectedItem.display, icd11Code: selectedItem.icd11Code },
+        'CONFIRMED',
+        'main',
+      );
     },
     [handleAddDiagnosis, selectedMainDiagnosis, visitHasMainOnOtherEncounter],
   );
@@ -700,20 +716,25 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
               {selectedPrimaryDiagnoses && selectedPrimaryDiagnoses.length ? (
                 <>
                   {selectedPrimaryDiagnoses.map((diagnosis, index) => {
-                    const displayText =
-                      diagnosis.display.length > 30 ? `${diagnosis.display.substring(0, 30)}...` : diagnosis.display;
                     const certaintyText =
                       diagnosis.certainty === 'CONFIRMED' ? t('confirmed', 'Confirmed') : t('presumed', 'Presumed');
 
                     return (
-                      <div key={index} className={styles.tagWrapper} title={`${diagnosis.display} (${certaintyText})`}>
+                      <div
+                        key={index}
+                        className={styles.tagWrapper}
+                        title={`${formatDiagnosisWithCode(diagnosis.display, diagnosis.icd11Code)} (${certaintyText})`}>
                         <Tag
                           className={styles.tag}
                           filter
                           onClose={() => handleRemoveDiagnosis(diagnosis, 'primary')}
                           type="red">
                           <span className={styles.tagContent}>
-                            {displayText}
+                            <DiagnosisLabel
+                              display={diagnosis.display}
+                              icd11Code={diagnosis.icd11Code}
+                              maxLength={30}
+                            />
                             {diagnosis.certainty === 'CONFIRMED' ? (
                               <CheckmarkFilled size={14} className={classnames(styles.tagIcon, styles.confirmedIcon)} />
                             ) : (
@@ -729,20 +750,25 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
               {selectedSecondaryDiagnoses && selectedSecondaryDiagnoses.length ? (
                 <>
                   {selectedSecondaryDiagnoses.map((diagnosis, index) => {
-                    const displayText =
-                      diagnosis.display.length > 30 ? `${diagnosis.display.substring(0, 30)}...` : diagnosis.display;
                     const certaintyText =
                       diagnosis.certainty === 'CONFIRMED' ? t('confirmed', 'Confirmed') : t('presumed', 'Presumed');
 
                     return (
-                      <div key={index} className={styles.tagWrapper} title={`${diagnosis.display} (${certaintyText})`}>
+                      <div
+                        key={index}
+                        className={styles.tagWrapper}
+                        title={`${formatDiagnosisWithCode(diagnosis.display, diagnosis.icd11Code)} (${certaintyText})`}>
                         <Tag
                           className={styles.tag}
                           filter
                           onClose={() => handleRemoveDiagnosis(diagnosis, 'secondary')}
                           type="blue">
                           <span className={styles.tagContent}>
-                            {displayText}
+                            <DiagnosisLabel
+                              display={diagnosis.display}
+                              icd11Code={diagnosis.icd11Code}
+                              maxLength={30}
+                            />
                             {diagnosis.certainty === 'CONFIRMED' ? (
                               <CheckmarkFilled size={12} className={classnames(styles.tagIcon, styles.confirmedIcon)} />
                             ) : (
@@ -758,16 +784,21 @@ const VisitNotesForm: React.FC<PatientWorkspace2DefinitionProps<VisitNotesFormPr
               {selectedMainDiagnosis ? (
                 <div
                   className={styles.tagWrapper}
-                  title={`${t('mainDiagnosis', 'Main diagnosis')}: ${selectedMainDiagnosis.display}`}>
+                  title={`${t('mainDiagnosis', 'Main diagnosis')}: ${formatDiagnosisWithCode(
+                    selectedMainDiagnosis.display,
+                    selectedMainDiagnosis.icd11Code,
+                  )}`}>
                   <Tag
                     className={styles.tag}
                     filter
                     onClose={() => handleRemoveDiagnosis(selectedMainDiagnosis, 'main')}
                     type="green">
                     <span className={styles.tagContent}>
-                      {selectedMainDiagnosis.display.length > 30
-                        ? `${selectedMainDiagnosis.display.substring(0, 30)}...`
-                        : selectedMainDiagnosis.display}
+                      <DiagnosisLabel
+                        display={selectedMainDiagnosis.display}
+                        icd11Code={selectedMainDiagnosis.icd11Code}
+                        maxLength={30}
+                      />
                       <CheckmarkFilled size={14} className={classnames(styles.tagIcon, styles.confirmedIcon)} />
                     </span>
                   </Tag>
@@ -1102,7 +1133,9 @@ function DiagnosesDisplay({
               <li key={index} className={styles.diagnosisListItem}>
                 <div className={styles.diagnosisRow}>
                   <div className={styles.diagnosisInfo}>
-                    <span className={styles.diagnosisName}>{diagnosis.display}</span>
+                    <span className={styles.diagnosisName}>
+                      <DiagnosisLabel display={diagnosis.display} icd11Code={diagnosis.icd11Code} />
+                    </span>
                   </div>
                   <Button
                     size="sm"
@@ -1124,9 +1157,7 @@ function DiagnosesDisplay({
                     <div className={styles.dropdownHeader}>
                       <div className={styles.dropdownTitle}>
                         <span className={styles.diagnosisPreview}>
-                          {diagnosis.display.length > 40
-                            ? `${diagnosis.display.substring(0, 40)}...`
-                            : diagnosis.display}
+                          <DiagnosisLabel display={diagnosis.display} icd11Code={diagnosis.icd11Code} maxLength={40} />
                         </span>
                       </div>
                       <p className={styles.dropdownSubtitle}>{t('selectCertainty', 'Select certainty level')}</p>

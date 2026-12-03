@@ -1,5 +1,7 @@
 import useSWR from 'swr';
-import { openmrsFetch, restBaseUrl } from '@openmrs/esm-framework';
+import { openmrsFetch, restBaseUrl, useConfig } from '@openmrs/esm-framework';
+import { type VisitNoteConfig } from '../config-schema';
+import { conceptMappingsRepresentation, getIcd11Code, type ConceptMappingWithCode } from './diagnosis-code.utils';
 
 interface EncounterDiagnosis {
   uuid: string;
@@ -11,6 +13,7 @@ interface EncounterDiagnosis {
     coded?: {
       uuid: string;
       display?: string;
+      mappings?: Array<ConceptMappingWithCode>;
     };
   };
   attributes?: Array<{
@@ -59,6 +62,8 @@ export interface PatientDiagnosis {
   encounterDatetime: string;
   visitUuid?: string;
   codedUuid?: string;
+  /** ICD-11-WHO code of the coded concept, when it has one. */
+  icd11Code?: string;
   attributes?: EncounterDiagnosis['attributes'];
   encounterObs?: Array<{
     uuid: string;
@@ -72,8 +77,8 @@ export interface PatientDiagnosis {
 }
 
 export function usePatientDiagnoses(patientUuid: string) {
-  const customRepresentation =
-    'custom:(uuid,encounterDatetime,visit:(uuid),location:(display),encounterProviders:(provider:(person:(display))),diagnoses:(uuid,display,certainty,rank,voided,diagnosis:(coded:(uuid,display)),attributes:(uuid,attributeType:(uuid,display),value)),obs:(uuid,concept:(uuid),value))';
+  const icd11WhoConceptSourceUuid = useConfig<VisitNoteConfig>()?.visitNoteConfig?.icd11WhoConceptSourceUuid;
+  const customRepresentation = `custom:(uuid,encounterDatetime,visit:(uuid),location:(display),encounterProviders:(provider:(person:(display))),diagnoses:(uuid,display,certainty,rank,voided,diagnosis:(coded:(uuid,display,${conceptMappingsRepresentation})),attributes:(uuid,attributeType:(uuid,display),value)),obs:(uuid,concept:(uuid),value))`;
   const encountersApiUrl = `${restBaseUrl}/encounter?patient=${patientUuid}&v=${customRepresentation}`;
 
   const { data, error, isLoading, isValidating } = useSWR<{ data: EncounterResponse }, Error>(
@@ -95,6 +100,7 @@ export function usePatientDiagnoses(patientUuid: string) {
             encounterDatetime: encounter.encounterDatetime,
             visitUuid: encounter.visit?.uuid,
             codedUuid: diagnosis.diagnosis?.coded?.uuid,
+            icd11Code: getIcd11Code(diagnosis.diagnosis?.coded?.mappings, icd11WhoConceptSourceUuid),
             attributes: diagnosis.attributes,
             encounterObs: encounter.obs ?? [],
             encounterProvider: encounter.encounterProviders?.[0]?.provider?.person?.display,
