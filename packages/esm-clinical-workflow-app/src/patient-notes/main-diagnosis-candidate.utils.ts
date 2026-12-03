@@ -14,7 +14,7 @@ export interface MainDiagnosisCandidate {
 
 export interface ResolveMainDiagnosisCandidateOptions {
   esvIcd11ConceptSourceUuid: string;
-  /** Source of the code shown beside a candidate (ICD-11-WHO); the ESV code is the fallback. */
+  /** Source of the code shown beside a candidate (ICD-11-WHO). ESV only decides eligibility. */
   icd11WhoConceptSourceUuid?: string;
   /** Concept class UUID (same as `diagnosisConceptClass` in app config). */
   diagnosisConceptClass: string;
@@ -65,9 +65,7 @@ function toCandidate(
   concept: ConceptForMainDiagnosisResolution,
   options: ResolveMainDiagnosisCandidateOptions,
 ): MainDiagnosisCandidate {
-  const icd11Code =
-    getIcd11Code(concept.mappings, options.icd11WhoConceptSourceUuid) ??
-    getIcd11Code(concept.mappings, options.esvIcd11ConceptSourceUuid);
+  const icd11Code = getIcd11Code(concept.mappings, options.icd11WhoConceptSourceUuid);
   return { uuid: concept.uuid, display: concept.display, ...(icd11Code ? { icd11Code } : {}) };
 }
 

@@ -74,7 +74,7 @@ describe('main-diagnosis-candidate.utils', () => {
       expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(1);
     });
 
-    it('adds the ICD-11-WHO code, falling back to the ESV code', async () => {
+    it('adds the ICD-11-WHO code only; an ESV-only candidate has no code', async () => {
       const termOf = (source: string, code: string) => ({
         conceptMapType: { display: 'SAME-AS' },
         conceptReferenceTerm: { code, conceptSource: { uuid: source } },
@@ -96,7 +96,6 @@ describe('main-diagnosis-candidate.utils', () => {
       expect(await resolveMainDiagnosisCandidateForPrimary('esv', withWho)).toEqual({
         uuid: 'esv',
         display: 'ESV only',
-        icd11Code: 'E2',
       });
     });
 
