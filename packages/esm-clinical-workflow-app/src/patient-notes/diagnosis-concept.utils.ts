@@ -1,11 +1,8 @@
+import type { ConceptMappingWithCode } from './diagnosis-code.utils';
 import type { Concept } from './types';
 
 export interface ConceptWithMappings extends Concept {
-  mappings?: Array<{
-    conceptReferenceTerm?: {
-      conceptSource?: { uuid?: string };
-    };
-  }>;
+  mappings?: Array<ConceptMappingWithCode>;
 }
 
 export function conceptHasMappingToSource(concept: ConceptWithMappings, conceptSourceUuid: string): boolean {

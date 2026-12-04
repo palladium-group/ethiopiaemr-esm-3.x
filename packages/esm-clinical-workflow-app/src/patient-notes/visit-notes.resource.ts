@@ -3,6 +3,7 @@ import useSWRInfinite from 'swr/infinite';
 import { openmrsFetch, restBaseUrl, useConfig } from '@openmrs/esm-framework';
 import { type VisitNoteConfig } from '../config-schema';
 import { conceptHasMappingToSource, type ConceptWithMappings } from './diagnosis-concept.utils';
+import { conceptMappingsRepresentation, getIcd11Code } from './diagnosis-code.utils';
 import type {
   Concept,
   DiagnosisPayload,
@@ -68,22 +69,29 @@ export function useVisitNotes(patientUuid: string): UseVisitNotes {
 
 type ConceptSearchResult = ConceptWithMappings;
 
+/**
+ * Diagnosis concepts matching the search text (a name, or an exact code such as 1A90). Each result
+ * carries its ICD-11 code. With `restrictToConceptSourceUuid`, only concepts mapped to that source
+ * are returned.
+ */
 export function fetchDiagnosisConceptsByName(
   searchTerm: string,
   diagnosisConceptClass: string,
   restrictToConceptSourceUuid?: string,
-) {
-  const customRepresentation = restrictToConceptSourceUuid
-    ? 'custom:(uuid,display,mappings:(conceptReferenceTerm:(conceptSource:(uuid),code)))'
-    : 'custom:(uuid,display)';
+  icd11WhoConceptSourceUuid?: string,
+): Promise<Array<Concept>> {
+  const customRepresentation = `custom:(uuid,display,${conceptMappingsRepresentation})`;
   const url = `${restBaseUrl}/concept?name=${searchTerm}&searchType=fuzzy&class=${diagnosisConceptClass}&v=${customRepresentation}`;
 
   return openmrsFetch<{ results: Array<ConceptSearchResult> }>(url).then(({ data }) => {
-    const results = data.results ?? [];
-    if (!restrictToConceptSourceUuid) {
-      return results;
-    }
-    return results.filter((concept) => conceptHasMappingToSource(concept, restrictToConceptSourceUuid));
+    const results = (data.results ?? []).filter(
+      (concept) => !restrictToConceptSourceUuid || conceptHasMappingToSource(concept, restrictToConceptSourceUuid),
+    );
+    return results.map((concept) => ({
+      uuid: concept.uuid,
+      display: concept.display,
+      icd11Code: getIcd11Code(concept.mappings, icd11WhoConceptSourceUuid),
+    }));
   });
 }
 

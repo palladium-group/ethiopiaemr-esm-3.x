@@ -1,18 +1,21 @@
 import { openmrsFetch, restBaseUrl } from '@openmrs/esm-framework';
 import { conceptHasMappingToSource, type ConceptWithMappings } from './diagnosis-concept.utils';
+import { conceptMappingsRepresentation, getIcd11Code } from './diagnosis-code.utils';
 
-const CONCEPT_RESOLUTION_REP =
-  'custom:(uuid,display,conceptClass:(uuid,display,name),mappings:(conceptReferenceTerm:(conceptSource:(uuid),code)),parentSets:(conceptSet:(uuid,display,conceptClass:(uuid,display,name))))';
+const CONCEPT_RESOLUTION_REP = `custom:(uuid,display,conceptClass:(uuid,display,name),${conceptMappingsRepresentation},parentSets:(conceptSet:(uuid,display,conceptClass:(uuid,display,name))))`;
 
 const DEFAULT_MAX_PARENT_HOPS = 10;
 
 export interface MainDiagnosisCandidate {
   uuid: string;
   display: string;
+  icd11Code?: string;
 }
 
 export interface ResolveMainDiagnosisCandidateOptions {
   esvIcd11ConceptSourceUuid: string;
+  /** Source of the code shown beside a candidate (ICD-11-WHO). ESV only decides eligibility. */
+  icd11WhoConceptSourceUuid?: string;
   /** Concept class UUID (same as `diagnosisConceptClass` in app config). */
   diagnosisConceptClass: string;
   maxParentHops?: number;
@@ -58,8 +61,12 @@ export function isDiagnosisClassConcept(
   return name === 'diagnosis';
 }
 
-function toCandidate(concept: ConceptForMainDiagnosisResolution): MainDiagnosisCandidate {
-  return { uuid: concept.uuid, display: concept.display };
+function toCandidate(
+  concept: ConceptForMainDiagnosisResolution,
+  options: ResolveMainDiagnosisCandidateOptions,
+): MainDiagnosisCandidate {
+  const icd11Code = getIcd11Code(concept.mappings, options.icd11WhoConceptSourceUuid);
+  return { uuid: concept.uuid, display: concept.display, ...(icd11Code ? { icd11Code } : {}) };
 }
 
 /**
@@ -77,7 +84,7 @@ export async function resolveMainDiagnosisCandidateForPrimary(
   const primary = await fetchConceptForMainDiagnosisResolution(primaryConceptUuid);
 
   if (conceptHasMappingToSource(primary, esvIcd11ConceptSourceUuid)) {
-    return toCandidate(primary);
+    return toCandidate(primary, options);
   }
 
   let parentUuid = getImmediateParentConceptUuid(primary);
@@ -90,7 +97,7 @@ export async function resolveMainDiagnosisCandidateForPrimary(
       isDiagnosisClassConcept(ancestor, diagnosisConceptClass) &&
       conceptHasMappingToSource(ancestor, esvIcd11ConceptSourceUuid)
     ) {
-      return toCandidate(ancestor);
+      return toCandidate(ancestor, options);
     }
 
     parentUuid = getImmediateParentConceptUuid(ancestor);

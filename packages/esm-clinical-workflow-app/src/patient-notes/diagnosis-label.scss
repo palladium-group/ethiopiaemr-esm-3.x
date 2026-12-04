@@ -1,0 +1,12 @@
+@use '@carbon/layout';
+
+.label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: layout.$spacing-02;
+}
+
+.code {
+  font-weight: 600;
+  white-space: nowrap;
+}

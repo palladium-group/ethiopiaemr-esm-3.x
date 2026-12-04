@@ -86,4 +86,33 @@ describe('partitionEncounterDiagnosesForVisitNoteForm', () => {
     expect(result.mainDiagnosis).toBeNull();
     expect(result.combinedDiagnoses).toEqual([]);
   });
+  it('carries the ICD-11 code from the row or from the concept mappings', () => {
+    const result = partitionEncounterDiagnosesForVisitNoteForm(
+      [
+        { display: 'Given code', rank: 1, icd11Code: '1A90', diagnosis: { coded: { uuid: 'given' } } },
+        {
+          display: 'Mapped code',
+          rank: 2,
+          diagnosis: {
+            coded: {
+              uuid: 'mapped',
+              mappings: [
+                {
+                  conceptMapType: { display: 'SAME-AS' },
+                  conceptReferenceTerm: { code: '1F40', conceptSource: { uuid: 'who-source' } },
+                },
+              ],
+            },
+          },
+        },
+        { display: 'No code', rank: 2, diagnosis: { coded: { uuid: 'none' } } },
+      ],
+      PATIENT,
+      MAIN_ATTR,
+      'who-source',
+    );
+
+    expect(result.primaryDiagnoses[0].icd11Code).toBe('1A90');
+    expect(result.secondaryDiagnoses.map((d) => d.icd11Code)).toEqual(['1F40', undefined]);
+  });
 });
