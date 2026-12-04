@@ -261,6 +261,12 @@
       "offline": false
     },
     {
+      "name": "order-basket-payment-method-banner",
+      "component": "orderBasketPaymentMethodBanner",
+      "slot": "order-basket-slot",
+      "order": -1
+    },
+    {
       "name": "order-basket-diagnosis-banner",
       "component": "orderBasketDiagnosisBanner",
       "slot": "order-basket-slot",

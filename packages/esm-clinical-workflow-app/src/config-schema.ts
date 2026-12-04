@@ -313,6 +313,12 @@ export const configSchema = {
     _description:
       'When true, shows a warning banner in the order basket if the active visit has no primary (rank 1) diagnosis. Order save enforcement is controlled only by the ethiopiaemrcore backend global properties.',
   },
+  showOrderBasketPaymentMethodBanner: {
+    _type: Type.Boolean,
+    _default: true,
+    _description:
+      'When true, shows a warning banner in the order basket if the active visit has no payment method recorded at MRU. Order save enforcement is controlled only by the ethiopiaemrcore backend global properties.',
+  },
   visitNoteConfig: notesConfigSchema,
   disableEmptyTabs: {
     _type: Type.Boolean,
@@ -550,6 +556,7 @@ export type ClinicalWorkflowConfig = {
   nurseDischargeConfirmationYesConceptUuid: string;
   legacySummaryDisplayEnabled: boolean;
   showOrderBasketDiagnosisBanner: boolean;
+  showOrderBasketPaymentMethodBanner: boolean;
   visitNoteConfig: VisitNoteConfigObject;
 };
 

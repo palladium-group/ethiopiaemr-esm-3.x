@@ -14,6 +14,7 @@ import BillingInformationWorkspace from './mru/billing-information/billing-infor
 import PatientScoreboard from './patient-scoreboard/patient-scoreboard.component';
 import orderBasketActionButtonExtension from './patient-orders/order-basket-action-button/order-basket-action-button.component';
 import orderBasketDiagnosisBannerExtension from './patient-orders/order-basket-diagnosis-banner.extension';
+import orderBasketPaymentMethodBannerExtension from './patient-orders/order-basket-payment-method-banner.extension';
 import { provideOrderBasketErrorTitle } from './patient-orders/provide-order-basket-error-title';
 import clinicalFormsActionButtonExtension from './patient-forms/clinical-form-action-button.component';
 import visitNotesActionButtonExtension from './patient-notes/visit-note-action-button.extension';
@@ -133,6 +134,8 @@ export const patientScoreboard = getSyncLifecycle(PatientScoreboard, options);
 export const orderBasketActionButton = getSyncLifecycle(orderBasketActionButtonExtension, options);
 
 export const orderBasketDiagnosisBanner = getSyncLifecycle(orderBasketDiagnosisBannerExtension, options);
+
+export const orderBasketPaymentMethodBanner = getSyncLifecycle(orderBasketPaymentMethodBannerExtension, options);
 
 export const clinicalFormsActionButton = getSyncLifecycle(clinicalFormsActionButtonExtension, options);
 
