@@ -343,6 +343,8 @@
   "patientsCurrentlyInQueue": "Patients currently in queue",
   "patientTransferInformation": "Patient Transfer Information",
   "patientTransferredRoom": "Patient transferred to room",
+  "paymentMethodRequiredToOrder": "Payment method required",
+  "paymentMethodRequiredToOrderSubtitle": "Payment method is not recorded on the current visit. Send the patient to MRU before ordering medications or investigations.",
   "pendingBills": "Pending Bills",
   "pleaseSelectBed": "Please select a bed",
   "preparingPrint": "Preparing…",
