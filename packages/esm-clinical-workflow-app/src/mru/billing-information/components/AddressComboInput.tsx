@@ -146,3 +146,76 @@ export function useAddressEntries(fetchResults: boolean, searchString: string) {
 
   return useMemo(() => data?.data?.map((item) => item.name) ?? null, [data?.data]);
 }
+
+type AddressLevel = [uuid: string, name: string, label: string, placeholder: string];
+
+interface RegionZoneWoredaPickersProps {
+  enabled?: boolean;
+  attributes: Record<string, any>;
+  setValue: (name: string, value: any, options?: { shouldDirty?: boolean }) => void;
+  levels: [region: AddressLevel, zone: AddressLevel, woreda: AddressLevel];
+}
+
+/**
+ * Cascading Region -> Zone -> Woreda searchable dropdown pickers backed by the OpenMRS address hierarchy.
+ */
+export const RegionZoneWoredaPickers: React.FC<RegionZoneWoredaPickersProps> = ({
+  enabled = true,
+  attributes,
+  setValue,
+  levels,
+}) => {
+  const values = levels.map(([uuid, name]) => attributes?.[uuid] ?? attributes?.[name] ?? '');
+  const [regionValue, zoneValue] = values;
+
+  const entriesByLevel = [
+    useAddressEntries(enabled, ''),
+    useAddressEntries(enabled && Boolean(regionValue), regionValue),
+    useAddressEntries(enabled && Boolean(regionValue && zoneValue), `${regionValue}|${zoneValue}`),
+  ];
+
+  const updateLevel = (idx: number, value: string, clearChildren = true) => {
+    const nextAttributes = { ...attributes };
+    const endIdx = clearChildren ? levels.length : idx + 1;
+    levels.slice(idx, endIdx).forEach(([uuid, name], offset) => {
+      const nextVal = offset === 0 ? value : '';
+      nextAttributes[uuid] = nextVal;
+      nextAttributes[name] = nextVal;
+    });
+    setValue('attributes', nextAttributes, { shouldDirty: true });
+  };
+
+  return (
+    <>
+      {levels.map(([, name, label, placeholder], idx) => {
+        const value = values[idx];
+        const entries = entriesByLevel[idx];
+        return (
+          <AddressComboInput
+            key={name}
+            name={name}
+            entries={entries}
+            fieldProps={{
+              id: `attribute-${name}`,
+              labelText: label,
+              value,
+              placeholder,
+              disabled: values.slice(0, idx).some((v) => !v),
+            }}
+            handleInputChange={(newValue) => updateLevel(idx, newValue, !newValue)}
+            handleSelection={(newSelection) => {
+              if (newSelection !== value) {
+                updateLevel(idx, newSelection);
+              }
+            }}
+            onDropdownClose={() => {
+              if (entries && value && !entries.includes(value)) {
+                updateLevel(idx, '');
+              }
+            }}
+          />
+        );
+      })}
+    </>
+  );
+};

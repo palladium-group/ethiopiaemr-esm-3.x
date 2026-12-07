@@ -215,37 +215,17 @@ export type BillingVisitAttributeTypesMap = {
   insurance?: Partial<Record<string, string>>;
   shi?: Partial<Record<string, string>>;
   creditCompany?: string;
+  creditCompanyRegion?: string;
+  creditCompanyZone?: string;
+  creditCompanyWoreda?: string;
 };
 
 const FIELD_ALIAS_TO_DEFAULT_UUID: Record<string, string> = {
-  // Insurance
-  insuranceId: INSURANCE_ATTRIBUTE_UUIDS.insuranceId,
-  insuranceName: INSURANCE_ATTRIBUTE_UUIDS.insuranceName,
-  insuranceCode: INSURANCE_ATTRIBUTE_UUIDS.insuranceCode,
-  insuranceZone: INSURANCE_ATTRIBUTE_UUIDS.insuranceZone,
-  insuranceExpiryDate: INSURANCE_ATTRIBUTE_UUIDS.insuranceExpiryDate,
-  accidentDate: INSURANCE_ATTRIBUTE_UUIDS.accidentDate,
-  accidentPlace: INSURANCE_ATTRIBUTE_UUIDS.accidentPlace,
-  policeOfficerName: INSURANCE_ATTRIBUTE_UUIDS.policeOfficerName,
-  policeOfficerPhone: INSURANCE_ATTRIBUTE_UUIDS.policeOfficerPhone,
-  atFaultDriverPlateNo: INSURANCE_ATTRIBUTE_UUIDS.atFaultDriverPlateNo,
-  // CBHI
-  cbhiRegion: CBHI_ATTRIBUTE_UUIDS.cbhiRegion,
-  cbhiZone: CBHI_ATTRIBUTE_UUIDS.cbhiZone,
-  cbhiWoreda: CBHI_ATTRIBUTE_UUIDS.cbhiWoreda,
-  cbhiId: CBHI_ATTRIBUTE_UUIDS.cbhiId,
-  cbhiExpiryDate: CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate,
+  ...INSURANCE_ATTRIBUTE_UUIDS,
+  ...CBHI_ATTRIBUTE_UUIDS,
   expiryDate: CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate,
-  id: CBHI_ATTRIBUTE_UUIDS.id,
-  fullName: CBHI_ATTRIBUTE_UUIDS.fullName,
-  accountNo: CBHI_ATTRIBUTE_UUIDS.accountNo,
-  membershipType: CBHI_ATTRIBUTE_UUIDS.membershipType,
-  insuredId: CBHI_ATTRIBUTE_UUIDS.insuredId,
-  // SHI
-  shiId: SHI_ATTRIBUTE_UUIDS.shiId,
-  shiExpiryDate: SHI_ATTRIBUTE_UUIDS.shiExpiryDate,
-  // Credit Company
-  creditCompany: CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompany,
+  ...SHI_ATTRIBUTE_UUIDS,
+  ...CREDIT_COMPANY_ATTRIBUTE_UUIDS,
 };
 
 export const createBillingInformationVisitAttribute = (
@@ -284,12 +264,14 @@ export const createBillingInformationVisitAttribute = (
         const insMap = visitAttributeTypeUuidsMap.insurance as Record<string, string> | undefined;
         const shiMap = visitAttributeTypeUuidsMap.shi as Record<string, string> | undefined;
 
+        const topLevelAttr = visitAttributeTypeUuidsMap[key as keyof BillingVisitAttributeTypesMap];
+
         targetAttrUuid =
           (key === 'expiryDate' ? cbhiMap?.cbhiExpiryDate || cbhiMap?.expiryDate : cbhiMap?.[key]) ??
           (key === 'cbhiExpiryDate' ? cbhiMap?.cbhiExpiryDate || cbhiMap?.expiryDate : undefined) ??
           insMap?.[key] ??
           shiMap?.[key] ??
-          (key === 'creditCompany' ? visitAttributeTypeUuidsMap.creditCompany : undefined) ??
+          (key.startsWith('creditCompany') && typeof topLevelAttr === 'string' ? topLevelAttr : undefined) ??
           FIELD_ALIAS_TO_DEFAULT_UUID[key];
       }
 
