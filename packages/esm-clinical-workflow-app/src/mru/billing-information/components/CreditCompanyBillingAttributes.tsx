@@ -5,6 +5,7 @@ import type { FieldErrors } from 'react-hook-form';
 import type { BillingFormData } from '../billing-information.resource';
 import { useCreditCompanies } from '../hooks/useCreditCompanies';
 import { CREDIT_COMPANY_ATTRIBUTE_UUIDS } from '../billing-constants';
+import { RegionZoneWoredaPickers } from './AddressComboInput';
 import styles from '../billing-information.scss';
 
 type CreditCompanyBillingAttributesProps = {
@@ -51,18 +52,44 @@ export const CreditCompanyBillingAttributes: React.FC<CreditCompanyBillingAttrib
     <FormGroup
       className={styles.billingTypeAttributesContainer}
       legendText={t('creditCompanyDetails', 'Credit Company Details')}>
-      <Dropdown
-        id="credit-company-select"
-        titleText={t('companyName', 'Company Name *')}
-        label={t('selectCompany', 'Select Company')}
-        items={creditCompanies}
-        itemToString={(item) => (item ? item.name : '')}
-        selectedItem={selectedCompany || null}
-        onChange={({ selectedItem }) => handleSelectCompany(selectedItem || null)}
-        disabled={isLoading}
-        invalid={!!fieldError}
-        invalidText={errorMessage}
-      />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <Dropdown
+          id="credit-company-select"
+          titleText={t('companyName', 'Company Name *')}
+          label={t('selectCompany', 'Select Company')}
+          items={creditCompanies}
+          itemToString={(item) => (item ? item.name : '')}
+          selectedItem={selectedCompany || null}
+          onChange={({ selectedItem }) => handleSelectCompany(selectedItem || null)}
+          disabled={isLoading}
+          invalid={!!fieldError}
+          invalidText={errorMessage}
+        />
+        <RegionZoneWoredaPickers
+          attributes={attributes}
+          setValue={setValue}
+          levels={[
+            [
+              CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyRegion,
+              'creditCompanyRegion',
+              t('creditCompanyRegion', 'Region'),
+              t('enterRegion', 'Enter Region'),
+            ],
+            [
+              CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyZone,
+              'creditCompanyZone',
+              t('creditCompanyZone', 'Zone'),
+              t('enterZone', 'Enter Zone'),
+            ],
+            [
+              CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyWoreda,
+              'creditCompanyWoreda',
+              t('creditCompanyWoreda', 'Woreda'),
+              t('enterWoreda', 'Enter Woreda'),
+            ],
+          ]}
+        />
+      </div>
     </FormGroup>
   );
 };
