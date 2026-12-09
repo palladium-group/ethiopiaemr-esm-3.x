@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import styles from '../payment-history.scss';
 import { usePaymentFilterContext } from '../usePaymentFilterContext';
 import { useTimeSheets } from '../../payment-points/payment-points.resource';
+import { isCashierTimesheet } from './bill-filter';
 
 /** Narrows the report to one shift of a chosen cashier; only shown once a cashier is selected. */
 export const TimesheetsFilter = () => {
@@ -12,8 +13,9 @@ export const TimesheetsFilter = () => {
   const { timesheets } = useTimeSheets();
   const cashiers = filters.cashiers ?? [];
 
+  const cashierOf = (sheet) => cashiers.find((name) => isCashierTimesheet(sheet.cashier.display, name));
   const selectedCashiersTimesheets = [...(timesheets ?? [])]
-    .filter((sheet) => cashiers.includes(sheet.cashier.uuid))
+    .filter(cashierOf)
     .sort((a, b) => new Date(b.clockIn).getTime() - new Date(a.clockIn).getTime());
 
   if (selectedCashiersTimesheets.length === 0) {
@@ -25,7 +27,7 @@ export const TimesheetsFilter = () => {
     setFilters({
       ...filters,
       timesheet: sheet
-        ? { uuid: sheet.uuid, cashierUuid: sheet.cashier.uuid, clockIn: sheet.clockIn, clockOut: sheet.clockOut }
+        ? { uuid: sheet.uuid, cashierName: cashierOf(sheet), clockIn: sheet.clockIn, clockOut: sheet.clockOut }
         : undefined,
     });
   };
