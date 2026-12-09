@@ -1,4 +1,4 @@
-import { EXEMPTED_FILTER, filterBills } from './bill-filter';
+import { EXEMPTED_FILTER, filterBills, isCashierTimesheet } from './bill-filter';
 import { Filter, MappedBill } from '../../../types';
 
 describe('Bill Filter', () => {
@@ -6,8 +6,8 @@ describe('Bill Filter', () => {
     {
       uuid: '1',
       payments: [
-        { instanceType: { name: 'Cash' }, amount: 100 },
-        { instanceType: { name: 'MPESA' }, amount: 200 },
+        { instanceType: { name: 'Cash' }, amount: 100, cashierName: 'Abebe' },
+        { instanceType: { name: 'MPESA' }, amount: 200, cashierName: 'Sara' },
       ],
       lineItems: [{ serviceTypeUuid: 'service-1' }, { serviceTypeUuid: 'service-2' }],
       status: 'PAID',
@@ -15,7 +15,7 @@ describe('Bill Filter', () => {
     },
     {
       uuid: '2',
-      payments: [{ instanceType: { name: 'Cash' }, amount: 300 }],
+      payments: [{ instanceType: { name: 'Cash' }, amount: 300, cashierName: 'Sara' }],
       lineItems: [{ serviceTypeUuid: 'service-3' }],
       status: 'PENDING',
       cashier: { uuid: 'cashier-2' },
@@ -56,13 +56,14 @@ describe('Bill Filter', () => {
     expect(result[0].uuid).toBe('1');
   });
 
-  it('should filter bills by cashier', () => {
-    const filters: Filter = {
-      cashiers: ['cashier-1'],
-    };
-    const result = filterBills(mockBills, filters);
-    expect(result).toHaveLength(1);
-    expect(result[0].cashier.uuid).toBe('cashier-1');
+  it('filters by who took the payment, not who created the bill', () => {
+    const result = filterBills(mockBills, { cashiers: ['Sara'] });
+    expect(result.map((bill) => bill.uuid)).toEqual(['1', '2']);
+    expect(result[0].payments.map((payment) => payment.instanceType.name)).toEqual(['MPESA']);
+  });
+
+  it('drops bills with no payments taken by the chosen cashiers', () => {
+    expect(filterBills(mockBills, { cashiers: ['Abebe'] }).map((bill) => bill.uuid)).toEqual(['1']);
   });
 
   it('should filter bills by status', () => {
@@ -78,7 +79,7 @@ describe('Bill Filter', () => {
     const filters: Filter = {
       paymentMethods: ['Cash'],
       serviceTypes: ['service-1'],
-      cashiers: ['cashier-1'],
+      cashiers: ['Abebe'],
       status: 'PAID',
     };
     const result = filterBills(mockBills, filters);
@@ -152,6 +153,10 @@ describe('Bill Filter', () => {
       expect(result[0].payments).toHaveLength(0);
     });
 
+    it('drops bills that were only exempted once a cashier is chosen, since no one took a payment', () => {
+      expect(filterBills(bills, { cashiers: ['Abebe'] })).toHaveLength(0);
+    });
+
     it('drops bills that were only exempted when Exempted is not among the chosen payment types', () => {
       const result = filterBills(bills, { paymentMethods: ['Cash'] });
       expect(result.map((bill) => bill.uuid)).toEqual(['partly-exempted']);
@@ -161,15 +166,16 @@ describe('Bill Filter', () => {
   describe('timesheet', () => {
     const shift = {
       uuid: 'shift',
-      cashierUuid: 'cashier-1',
+      cashierName: 'Abebe',
       clockIn: '2026-11-25T08:00:00',
       clockOut: '2026-11-25T16:00:00',
     };
     const bill = {
       uuid: 'bill',
       payments: [
-        { instanceType: { name: 'Cash' }, amountTendered: 40, dateCreated: new Date('2026-11-25T09:00:00').getTime() },
-        { instanceType: { name: 'Cash' }, amountTendered: 60, dateCreated: new Date('2026-11-25T18:00:00').getTime() },
+        { cashierName: 'Abebe', amountTendered: 40, dateCreated: new Date('2026-11-25T09:00:00').getTime() },
+        { cashierName: 'Abebe', amountTendered: 60, dateCreated: new Date('2026-11-25T18:00:00').getTime() },
+        { cashierName: 'Sara', amountTendered: 80, dateCreated: new Date('2026-11-25T10:00:00').getTime() },
       ],
       lineItems: [],
       status: 'PAID',
@@ -181,14 +187,20 @@ describe('Bill Filter', () => {
       expect(result[0].payments.map((payment) => payment.amountTendered)).toEqual([40]);
     });
 
-    it("drops another cashier's bills", () => {
-      const result = filterBills([{ ...bill, cashier: { uuid: 'cashier-2' } } as MappedBill], { timesheet: shift });
-      expect(result).toHaveLength(0);
+    it('drops payments another cashier took during the shift', () => {
+      const result = filterBills([bill], { timesheet: { ...shift, cashierName: 'Sara', clockOut: null } });
+      expect(result[0].payments.map((payment) => payment.amountTendered)).toEqual([80]);
     });
 
     it('treats a shift that is still open as running until now', () => {
       const result = filterBills([bill], { timesheet: { ...shift, clockOut: null } });
-      expect(result[0].payments).toHaveLength(2);
+      expect(result[0].payments.map((payment) => payment.amountTendered)).toEqual([40, 60]);
     });
+  });
+
+  it("matches a timesheet's provider to the payment taker by person name", () => {
+    expect(isCashierTimesheet('5-9 - Abebe Kebede', 'Abebe Kebede')).toBe(true);
+    expect(isCashierTimesheet('Abebe Kebede', 'Abebe Kebede (abebe)')).toBe(true);
+    expect(isCashierTimesheet('5-9 - Abebe', 'Abebech Tola')).toBe(false);
   });
 });

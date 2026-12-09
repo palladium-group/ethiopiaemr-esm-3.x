@@ -3,6 +3,7 @@ import { MultiSelect } from '@carbon/react';
 import { useTranslation } from 'react-i18next';
 import { usePaymentFilterContext } from '../usePaymentFilterContext';
 import { usePaymentTransactionHistory } from '../usePaymentTransactionHistory';
+import { paymentCashier } from './bill-filter';
 
 interface MultiSelectItem {
   id: string;
@@ -14,19 +15,13 @@ export const CashierFilter: React.FC = () => {
   const { filters, setFilters } = usePaymentFilterContext();
   // options come from every bill in the date range, so choosing one cashier doesn't hide the others
   const { allBills } = usePaymentTransactionHistory(filters);
-  const uniqueCashiers = Array.from(
-    new Map(allBills.filter((bill) => bill.cashier).map((bill) => [bill.cashier.uuid, bill.cashier])).values(),
-  );
-
-  const cashierSelectOptions: MultiSelectItem[] = uniqueCashiers.map((cashier) => ({
-    id: cashier.uuid,
-    text: cashier.display,
-  }));
+  const cashierNames = new Set(allBills.flatMap((bill) => bill.payments.map(paymentCashier)).filter(Boolean));
+  const cashierSelectOptions: MultiSelectItem[] = [...cashierNames].sort().map((name) => ({ id: name, text: name }));
 
   const handleCashierSelection = (selectedItems: MultiSelectItem[]) => {
     const cashiers = selectedItems.map((item) => item.id);
     // a timesheet belongs to one cashier, so drop it once that cashier is no longer chosen
-    const timesheet = cashiers.includes(filters.timesheet?.cashierUuid) ? filters.timesheet : undefined;
+    const timesheet = cashiers.includes(filters.timesheet?.cashierName) ? filters.timesheet : undefined;
     setFilters({ ...filters, cashiers, timesheet });
   };
 

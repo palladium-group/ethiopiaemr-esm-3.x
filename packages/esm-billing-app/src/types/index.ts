@@ -610,10 +610,11 @@ export interface Filter {
   paymentMethods?: Array<string>;
   amountRange?: { min: number; max: number };
   serviceTypes?: Array<string>;
-  cashiers?: Array<string>;
   status?: string;
-  /** A cashier's shift: only that cashier's bills, and only payments taken during the shift. */
-  timesheet?: { uuid: string; cashierUuid: string; clockIn: string; clockOut?: string | null };
+  /** Names of the users who took the payments. */
+  cashiers?: Array<string>;
+  /** A cashier's shift: only payments taken during the shift. */
+  timesheet?: { uuid: string; cashierName: string; clockIn: string; clockOut?: string | null };
 }
 export interface DataTableRow {
   id: string;
