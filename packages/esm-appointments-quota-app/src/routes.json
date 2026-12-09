@@ -6,16 +6,16 @@
   },
   "extensions": [
     {
-      "name": "appointments-quota-check-availability-button",
-      "component": "checkAvailabilityButton",
+      "name": "appointments-quota-workspace-loader",
+      "component": "quotaWorkspaceLoader",
       "slot": "appointments-metrics-slot",
       "order": 0,
       "online": true,
       "offline": false
     },
     {
-      "name": "appointments-quota-booking-form-bootstrap",
-      "component": "quotaBookingFormBootstrap",
+      "name": "appointments-quota-chart-loader",
+      "component": "quotaWorkspaceLoader",
       "slot": "patient-header-slot",
       "order": 0,
       "online": true,
