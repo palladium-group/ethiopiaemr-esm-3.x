@@ -1,5 +1,6 @@
 @use '@carbon/layout';
 @use '@carbon/colors';
+@use '@carbon/type';
 @use '~@openmrs/esm-styleguide/src/vars' as *;
 
 .table {
@@ -83,4 +84,149 @@
 .timesheetsFilter {
   flex-grow: unset;
   margin-right: layout.$spacing-01;
+}
+
+.noWrap {
+  white-space: nowrap;
+}
+
+.secondaryText {
+  @include type.type-style('label-01');
+  color: $text-02;
+}
+
+.clickableRow {
+  cursor: pointer;
+}
+
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 8000;
+  background-color: rgba(22, 22, 22, 0.5);
+}
+
+.drawer {
+  position: fixed;
+  top: layout.$spacing-09;
+  right: 0;
+  bottom: 0;
+  z-index: 8001;
+  display: flex;
+  flex-direction: column;
+  width: min(32rem, 100vw);
+  background-color: colors.$white;
+  box-shadow: -0.25rem 0 0.75rem rgba(0, 0, 0, 0.25);
+}
+
+.drawerHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: layout.$spacing-05;
+  border-bottom: 1px solid $ui-03;
+}
+
+.drawerBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: layout.$spacing-05;
+}
+
+.drawerPanel {
+  padding: layout.$spacing-05 0;
+}
+
+.drawerSection {
+  margin-bottom: layout.$spacing-06;
+
+  h6 {
+    margin-bottom: layout.$spacing-03;
+  }
+}
+
+.statsSummary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: layout.$spacing-05;
+
+  // five tiles don't split evenly: below desktop, Collected takes a full row above two pairs
+  @media (max-width: 66rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > :first-child {
+      grid-column: span 2;
+    }
+  }
+
+  @media (max-width: 42rem) {
+    grid-template-columns: minmax(0, 1fr);
+
+    > :first-child {
+      grid-column: auto;
+    }
+  }
+}
+
+.statTile {
+  display: flex;
+  flex-direction: column;
+  gap: layout.$spacing-02;
+  border: 1px solid colors.$gray-20;
+}
+
+.statValue {
+  @include type.type-style('heading-04');
+  white-space: nowrap;
+}
+
+// scoped under the data table so it beats Carbon's own left alignment
+:global(.cds--data-table) {
+  td.numeric,
+  th.numeric,
+  th.numeric :global(.cds--table-header-label) {
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+.totalsRow td {
+  font-weight: 600;
+  border-top: 1px solid colors.$gray-30;
+}
+
+.breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: layout.$spacing-05;
+  padding: layout.$spacing-05;
+}
+
+.breakdownToolbar {
+  display: flex;
+  align-items: center;
+  gap: layout.$spacing-05;
+}
+
+.groupSwitcher {
+  max-width: 40rem;
+}
+
+.share {
+  display: inline-flex;
+  align-items: center;
+  gap: layout.$spacing-03;
+}
+
+.shareBar {
+  display: inline-block;
+  width: layout.$spacing-10;
+  height: layout.$spacing-03;
+  background-color: colors.$gray-20;
+
+  > span {
+    display: block;
+    height: 100%;
+    background-color: colors.$blue-60;
+  }
 }

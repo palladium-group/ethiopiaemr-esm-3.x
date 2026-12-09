@@ -74,6 +74,31 @@ describe('main-diagnosis-candidate.utils', () => {
       expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(1);
     });
 
+    it('adds the ICD-11-WHO code only; an ESV-only candidate has no code', async () => {
+      const termOf = (source: string, code: string) => ({
+        conceptMapType: { display: 'SAME-AS' },
+        conceptReferenceTerm: { code, conceptSource: { uuid: source } },
+      });
+      mockedOpenmrsFetch
+        .mockResolvedValueOnce({
+          data: concept('who', 'Has WHO', { mappings: [termOf(ESV_SOURCE, 'E1'), termOf('who-source', 'W1')] }),
+        } as never)
+        .mockResolvedValueOnce({
+          data: concept('esv', 'ESV only', { mappings: [termOf(ESV_SOURCE, 'E2')] }),
+        } as never);
+
+      const withWho = { ...options, icd11WhoConceptSourceUuid: 'who-source' };
+      expect(await resolveMainDiagnosisCandidateForPrimary('who', withWho)).toEqual({
+        uuid: 'who',
+        display: 'Has WHO',
+        icd11Code: 'W1',
+      });
+      expect(await resolveMainDiagnosisCandidateForPrimary('esv', withWho)).toEqual({
+        uuid: 'esv',
+        display: 'ESV only',
+      });
+    });
+
     it('walks parent chain until Diagnosis class with ESV mapping', async () => {
       mockedOpenmrsFetch
         .mockResolvedValueOnce({

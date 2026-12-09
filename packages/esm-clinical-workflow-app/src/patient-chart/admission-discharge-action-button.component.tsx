@@ -1,9 +1,10 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OverflowMenuItem } from '@carbon/react';
 import { showSnackbar, useConfig, userHasAccess, useSession } from '@openmrs/esm-framework';
 import { useLaunchWorkspaceRequiringVisit, usePatientChartStore } from '@openmrs/esm-patient-common-lib';
 import type { ClinicalWorkflowConfig } from '../config-schema';
+import { useActiveVisitWithEncounters, visitHasMainDiagnosis } from '../patient-notes/visit-main-diagnosis.resource';
 import { Permissions } from '../permission/permissions.constants';
 import styles from './action-button.scss';
 import { usePatientChartAdmissionStatus } from './use-patient-chart-admission-status';
@@ -15,14 +16,14 @@ interface AdmissionDischargeOverflowMenuItemProps {
 
 /**
  * Patient chart overflow action that opens the Admission Discharge form.
- * Enabled only for an active inpatient visit that has not already been discharged.
+ * Enabled only for an active inpatient visit that has a main diagnosis and has not already been discharged.
  */
 const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMenuItemProps> = ({
   patient,
   closeMenu,
 }) => {
   const { t } = useTranslation();
-  const { inPatientVisitTypeUuid, inpatientDischargeFormUuid, inpatientDischargeFormName } =
+  const { inPatientVisitTypeUuid, inpatientDischargeFormUuid, inpatientDischargeFormName, visitNoteConfig } =
     useConfig<ClinicalWorkflowConfig>();
   const session = useSession();
   const patientUuid = patient?.id ?? '';
@@ -30,23 +31,37 @@ const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMen
   const { visitContext, patient: chartPatient } = usePatientChartStore(patientUuid);
   const { activeVisit, isLoadingVisit, isLoadingEmrConfiguration, isDischarged, refresh } =
     usePatientChartAdmissionStatus(patientUuid);
+  const { visitWithEncounters, isLoading: isLoadingVisitDiagnoses } = useActiveVisitWithEncounters(
+    patientUuid,
+    activeVisit?.uuid,
+  );
 
   const isInpatientVisit = Boolean(
     activeVisit?.visitType?.uuid && activeVisit.visitType.uuid === inPatientVisitTypeUuid,
   );
-  const isDischargeStatusLoading = isLoadingVisit || (isLoadingEmrConfiguration && !isDischarged);
-  const isDischargeDisabled = isDischargeStatusLoading || !isInpatientVisit || isDischarged;
+  const hasMainDiagnosis = useMemo(
+    () => visitHasMainDiagnosis(visitWithEncounters, visitNoteConfig?.mainDiagnosisAttributeTypeUuid ?? ''),
+    [visitNoteConfig?.mainDiagnosisAttributeTypeUuid, visitWithEncounters],
+  );
+  const isDischargeStatusLoading =
+    isLoadingVisit || (isLoadingEmrConfiguration && !isDischarged) || (isInpatientVisit && isLoadingVisitDiagnoses);
+  const isDischargeDisabled = isDischargeStatusLoading || !isInpatientVisit || isDischarged || !hasMainDiagnosis;
   const dischargeDisabledMessage = isDischarged
     ? t('patientAlreadyDischarged', 'This patient has already been discharged')
-    : t(
+    : !isInpatientVisit
+    ? t(
         'admissionDischargeRequiresInpatientVisit',
         'An active inpatient visit is required before discharging a patient',
+      )
+    : t(
+        'dischargeRequiresMainDiagnosis',
+        'A main diagnosis must be set on the current visit before discharging a patient',
       );
 
   const launchAdmissionDischargeForm = useLaunchWorkspaceRequiringVisit(patientUuid, 'patient-form-entry-workspace');
 
   const handleClick = useCallback(() => {
-    if (!isInpatientVisit || isDischarged) {
+    if (!isInpatientVisit || isDischarged || !hasMainDiagnosis) {
       return;
     }
 
@@ -80,6 +95,7 @@ const AdmissionDischargeOverflowMenuItem: React.FC<AdmissionDischargeOverflowMen
   }, [
     chartPatient,
     closeMenu,
+    hasMainDiagnosis,
     inpatientDischargeFormName,
     inpatientDischargeFormUuid,
     isDischarged,

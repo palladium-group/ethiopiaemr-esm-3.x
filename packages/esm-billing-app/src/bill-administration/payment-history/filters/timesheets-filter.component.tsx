@@ -1,68 +1,50 @@
-import { Form, Select, SelectItem } from '@carbon/react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { Select, SelectItem } from '@carbon/react';
 import React from 'react';
-import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
-
 import styles from '../payment-history.scss';
 import { usePaymentFilterContext } from '../usePaymentFilterContext';
-import { usePaymentTransactionHistory } from '../usePaymentTransactionHistory';
 import { useTimeSheets } from '../../payment-points/payment-points.resource';
 
-const schema = z.object({
-  timesheet: z.string(),
-});
-
-type FormData = z.infer<typeof schema>;
-
+/** Narrows the report to one shift of a chosen cashier; only shown once a cashier is selected. */
 export const TimesheetsFilter = () => {
-  const { filters, setFilters } = usePaymentFilterContext();
-  const { bills } = usePaymentTransactionHistory(filters);
-  const { cashiers } = filters;
-  const { timesheets } = useTimeSheets();
-  const billsCashierUUIDs = bills
-    .map((bill) => bill.cashier)
-    .filter((cashier) => cashiers.includes(cashier.uuid))
-    .map((c) => c.uuid);
-
-  const uniqueBillsCashiersUUIDS = Array.from(new Set(billsCashierUUIDs));
-  const selectedCashiersTimesheets = timesheets
-    .sort((a, b) => new Date(b.clockIn).getTime() - new Date(a.clockIn).getTime())
-    .filter((sheet) => {
-      return uniqueBillsCashiersUUIDS.includes(sheet.cashier.uuid);
-    });
-
   const { t } = useTranslation();
-  const form = useForm<FormData>({
-    resolver: zodResolver(schema),
-    mode: 'onChange',
-    defaultValues: {
-      timesheet: undefined,
-    },
-  });
+  const { filters, setFilters } = usePaymentFilterContext();
+  const { timesheets } = useTimeSheets();
+  const cashiers = filters.cashiers ?? [];
 
-  const { register } = form;
+  const selectedCashiersTimesheets = [...(timesheets ?? [])]
+    .filter((sheet) => cashiers.includes(sheet.cashier.uuid))
+    .sort((a, b) => new Date(b.clockIn).getTime() - new Date(a.clockIn).getTime());
 
   if (selectedCashiersTimesheets.length === 0) {
     return null;
   }
 
+  const handleChange = (uuid: string) => {
+    const sheet = selectedCashiersTimesheets.find((s) => s.uuid === uuid);
+    setFilters({
+      ...filters,
+      timesheet: sheet
+        ? { uuid: sheet.uuid, cashierUuid: sheet.cashier.uuid, clockIn: sheet.clockIn, clockOut: sheet.clockOut }
+        : undefined,
+    });
+  };
+
   return (
-    <Form {...form}>
-      <Select
-        id="timesheet"
-        {...register('timesheet')}
-        labelText={t('timesheet', 'Timesheet')}
-        className={styles.timesheetsFilter}>
-        <SelectItem value={undefined} text={'No timesheet'} />
-        {selectedCashiersTimesheets.map((sheet) => (
-          <SelectItem
-            value={sheet.uuid}
-            text={`${sheet.display} ${uniqueBillsCashiersUUIDS.length > 1 ? `(${sheet.cashier.display})` : ''}`}
-          />
-        ))}
-      </Select>
-    </Form>
+    <Select
+      id="timesheet"
+      labelText={t('timesheet', 'Timesheet')}
+      className={styles.timesheetsFilter}
+      value={filters.timesheet?.uuid ?? ''}
+      onChange={(event) => handleChange(event.target.value)}>
+      <SelectItem value="" text={t('allShifts', 'All shifts')} />
+      {selectedCashiersTimesheets.map((sheet) => (
+        <SelectItem
+          key={sheet.uuid}
+          value={sheet.uuid}
+          text={cashiers.length > 1 ? `${sheet.display} (${sheet.cashier.display})` : sheet.display}
+        />
+      ))}
+    </Select>
   );
 };

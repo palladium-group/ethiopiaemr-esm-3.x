@@ -35,6 +35,8 @@ export interface PatientNote {
 export interface Concept {
   display: string;
   uuid: string;
+  /** ICD-11-WHO code of the concept, when it has one. */
+  icd11Code?: string;
 }
 
 export interface DiagnosisData {
@@ -171,6 +173,8 @@ export interface Diagnosis {
   certainty: string;
   rank: number;
   display: string;
+  /** ICD-11-WHO code of the coded concept; display only, never posted. */
+  icd11Code?: string;
   attributes?: Array<DiagnosisAttribute>;
 }
 

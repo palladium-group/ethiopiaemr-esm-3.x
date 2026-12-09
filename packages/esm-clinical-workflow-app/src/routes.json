@@ -3,7 +3,7 @@
   "backendDependencies": {
     "fhir2": ">=1.2",
     "webservices.rest": ">=2.2.0",
-    "ethiopiaemrcore": ">=1.0.0"
+    "ethiopiaemrcore": ">=1.0.0-0"
   },
   "pages": [],
   "extensions": [
@@ -168,6 +168,13 @@
       "offline": true
     },
     {
+      "name": "queue-patient-info-queue-entry-status-shadow",
+      "component": "patientBannerQueueEntryStatusShadow",
+      "slot": "patient-banner-tags-slot",
+      "online": true,
+      "offline": true
+    },
+    {
       "name": "start-visit-button2",
       "component": "startVisitActionButton",
       "slot": "patient-actions-slot",
@@ -231,6 +238,12 @@
       "slot": "patient-chart-summary-dashboard-slot",
       "online": true,
       "offline": false
+    },
+    {
+      "name": "order-basket-payment-method-banner",
+      "component": "orderBasketPaymentMethodBanner",
+      "slot": "order-basket-slot",
+      "order": -1
     },
     {
       "name": "order-basket-diagnosis-banner",
@@ -347,6 +360,14 @@
     {
       "name": "triage-queue-assignment-modal",
       "component": "triageQueueAssignmentModal"
+    },
+    {
+      "name": "ethiopia-move-queue-entry-modal",
+      "component": "ethiopiaMoveQueueEntryModal"
+    },
+    {
+      "name": "ethiopia-transition-patient-to-latest-queue-modal",
+      "component": "ethiopiaTransitionPatientToLatestQueueModal"
     },
     {
       "name": "print-encounter-modal",

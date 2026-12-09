@@ -18,6 +18,7 @@ import { CardHeader, EmptyState, ErrorState } from '@openmrs/esm-patient-common-
 import { formatDate, launchWorkspace2, parseDate, useConfig, useLayoutType } from '@openmrs/esm-framework';
 import { type PatientDiagnosis, usePatientDiagnoses } from './diagnoses.resource';
 import { patientDiagnosisIsMain } from './diagnosis-main.utils';
+import { DiagnosisLabel } from './diagnosis-label.component';
 import { type VisitNoteConfig } from '../config-schema';
 import styles from './diagnoses-summary.scss';
 import { useActiveVisit } from '../patient-chart/visit/visits-widget/visit.resource';
@@ -134,6 +135,7 @@ export default function DiagnosesSummary({ patient }: DiagnosesSummaryProps) {
           display: diagnosis.display,
           certainty: diagnosis.certainty,
           rank: diagnosis.rank,
+          icd11Code: diagnosis.icd11Code,
           diagnosis: {
             coded: {
               uuid: diagnosis.codedUuid ?? '',
@@ -225,7 +227,11 @@ export default function DiagnosesSummary({ patient }: DiagnosesSummaryProps) {
                                   {t('main', 'Main')}
                                 </Tag>
                               ) : null}
-                              <span>{diagnosis.display ?? '--'}</span>
+                              {diagnosis.display ? (
+                                <DiagnosisLabel display={diagnosis.display} icd11Code={diagnosis.icd11Code} />
+                              ) : (
+                                <span>--</span>
+                              )}
                             </div>
                           </TableCell>
                           <TableCell>{getDiagnosisOrderLabel(diagnosis.rank, t)}</TableCell>

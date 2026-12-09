@@ -14,6 +14,7 @@ import BillingInformationWorkspace from './mru/billing-information/billing-infor
 import PatientScoreboard from './patient-scoreboard/patient-scoreboard.component';
 import orderBasketActionButtonExtension from './patient-orders/order-basket-action-button/order-basket-action-button.component';
 import orderBasketDiagnosisBannerExtension from './patient-orders/order-basket-diagnosis-banner.extension';
+import orderBasketPaymentMethodBannerExtension from './patient-orders/order-basket-payment-method-banner.extension';
 import { provideOrderBasketErrorTitle } from './patient-orders/provide-order-basket-error-title';
 import clinicalFormsActionButtonExtension from './patient-forms/clinical-form-action-button.component';
 import visitNotesActionButtonExtension from './patient-notes/visit-note-action-button.extension';
@@ -28,7 +29,10 @@ import admitPatientActionButtonComponent from './patient-chart/admit-patient-act
 import admissionDischargeActionButtonComponent from './patient-chart/admission-discharge-action-button.component';
 import confirmDischargeActionButtonComponent from './patient-chart/confirm-discharge-action-button.component';
 import FinishServiceButton from './patient-chart/finish-service-button.extension';
+import PatientBannerQueueEntryStatus from './patient-chart/patient-banner-queue-entry-status.extension';
+import { subscribePatientBannerTagsSlotSync } from './patient-chart/sync-patient-banner-tags-slot';
 import { registerCreateQueueEntryWorkspaceOverride } from './queue-room/create-queue-entry/register-create-queue-entry-override';
+import { registerQueueModalsOverride } from './queue-room/modals/register-queue-modals-override';
 import ImmunizationRegisterActionButton from './patient-immunization/immunization-register-action-button.component';
 import { configSchema, type ClinicalWorkflowConfig } from './config-schema';
 import { registerTriageDashboardExtensionsFromConfig } from './triage/register-triage-dashboard-extensions';
@@ -81,9 +85,11 @@ export function startupApp() {
   workspace2Store.subscribe(removeCoreButton);
 
   registerCreateQueueEntryWorkspaceOverride();
+  registerQueueModalsOverride();
   subscribeAppointmentCheckInQueueSync();
   subscribeVisitCheckoutAppointmentSync();
   subscribeQueueTransitionSync();
+  subscribePatientBannerTagsSlotSync();
 }
 
 export const root = getAsyncLifecycle(() => import('./root.component'), options);
@@ -119,6 +125,8 @@ export const patientScoreboard = getSyncLifecycle(PatientScoreboard, options);
 export const orderBasketActionButton = getSyncLifecycle(orderBasketActionButtonExtension, options);
 
 export const orderBasketDiagnosisBanner = getSyncLifecycle(orderBasketDiagnosisBannerExtension, options);
+
+export const orderBasketPaymentMethodBanner = getSyncLifecycle(orderBasketPaymentMethodBannerExtension, options);
 
 export const clinicalFormsActionButton = getSyncLifecycle(clinicalFormsActionButtonExtension, options);
 
@@ -244,8 +252,23 @@ export const finishServiceButton = getSyncLifecycle(FinishServiceButton, {
   moduleName,
 });
 
+export const patientBannerQueueEntryStatusShadow = getSyncLifecycle(PatientBannerQueueEntryStatus, {
+  featureName: 'patient-banner-queue-entry-status',
+  moduleName,
+});
+
 export const createQueueEntryWorkspace = getAsyncLifecycle(
   () => import('./queue-room/create-queue-entry/create-queue-entry.workspace'),
+  options,
+);
+
+export const ethiopiaMoveQueueEntryModal = getAsyncLifecycle(
+  () => import('./queue-room/modals/move-queue-entry.modal'),
+  options,
+);
+
+export const ethiopiaTransitionPatientToLatestQueueModal = getAsyncLifecycle(
+  () => import('./queue-room/modals/transition-patient-to-latest-queue.modal'),
   options,
 );
 

@@ -1,8 +1,18 @@
 @use '@carbon/layout';
 @use '@carbon/colors';
 
+// filters, summary and list are separate sections with the same gap between them
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: layout.$spacing-06;
+  padding: layout.$spacing-05;
+}
+
 .paymentDashboard {
-  margin-inline: layout.$spacing-05;
-  margin-block: layout.$spacing-05;
   border: 1px solid colors.$gray-20;
+}
+
+.tabPanel {
+  padding: 0;
 }

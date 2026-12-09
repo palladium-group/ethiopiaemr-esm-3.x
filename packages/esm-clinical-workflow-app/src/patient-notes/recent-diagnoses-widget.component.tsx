@@ -17,6 +17,7 @@ import { CardHeader, EmptyState, ErrorState } from '@openmrs/esm-patient-common-
 import { navigate, formatDate, parseDate, useConfig, useLayoutType, CaretRightIcon } from '@openmrs/esm-framework';
 import { type ClinicalWorkflowConfig } from '../config-schema';
 import { usePatientDiagnoses } from './diagnoses.resource';
+import { DiagnosisLabel } from './diagnosis-label.component';
 import styles from './recent-diagnoses-table.scss';
 
 interface RecentDiagnosesWidgetProps {
@@ -138,13 +139,22 @@ const RecentDiagnosesWidget: React.FC<RecentDiagnosesWidgetProps> = ({ patientUu
                 </TableRow>
               </TableHead>
               <TableBody>
-                {dataRows.map((row) => (
-                  <TableRow key={row.id}>
-                    {row.cells.map((cell) => (
-                      <TableCell key={cell.id}>{cell.value}</TableCell>
-                    ))}
-                  </TableRow>
-                ))}
+                {dataRows.map((row) => {
+                  const diagnosis = visibleDiagnoses.find((d) => d.id === row.id);
+                  return (
+                    <TableRow key={row.id}>
+                      {row.cells.map((cell) => (
+                        <TableCell key={cell.id}>
+                          {cell.info.header === 'display' && diagnosis?.display ? (
+                            <DiagnosisLabel display={diagnosis.display} icd11Code={diagnosis.icd11Code} />
+                          ) : (
+                            cell.value
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </TableContainer>

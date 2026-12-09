@@ -41,10 +41,16 @@ export const CBHI_ATTRIBUTE_UUIDS = {
 export const SHI_ATTRIBUTE_UUIDS = {
   shiId: 'a30c0244-eba2-41ff-a273-71c168dd57f5',
   shiExpiryDate: '248574a5-a9af-481f-a08e-95b716867bb4',
+  shiRegion: '544c1345-4957-4f28-a9f5-57bda9ed9ab8',
+  shiZone: '8a4ceee3-85df-42c5-a774-92703f64fee1',
+  shiWoreda: '863f1993-68e0-43d2-b60b-e628767a9da3',
 } as const;
 
 export const CREDIT_COMPANY_ATTRIBUTE_UUIDS = {
   creditCompany: 'c760c7d2-a44e-480c-bc70-623b2a0db264',
+  creditCompanyRegion: '2424a529-e096-4eb8-a7bb-f461c1c38c18',
+  creditCompanyZone: 'c96f2407-df2a-40d8-80f3-df52c8be6419',
+  creditCompanyWoreda: 'ffcde0b9-76ed-42b9-b6c8-bbd32e8e7ac7',
 } as const;
 
 export const CREDIT_ORGANIZATION_TYPE_UUID = 'e6cd2a97-c3ed-40ca-8fa2-4856ca6cbe60';

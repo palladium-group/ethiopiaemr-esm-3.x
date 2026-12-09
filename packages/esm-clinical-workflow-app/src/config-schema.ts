@@ -147,8 +147,14 @@ export const configSchema = {
       shi: {
         shiId: 'a30c0244-eba2-41ff-a273-71c168dd57f5',
         shiExpiryDate: '248574a5-a9af-481f-a08e-95b716867bb4',
+        shiRegion: '544c1345-4957-4f28-a9f5-57bda9ed9ab8',
+        shiZone: '8a4ceee3-85df-42c5-a774-92703f64fee1',
+        shiWoreda: '863f1993-68e0-43d2-b60b-e628767a9da3',
       },
       creditCompany: 'c760c7d2-a44e-480c-bc70-623b2a0db264',
+      creditCompanyRegion: '2424a529-e096-4eb8-a7bb-f461c1c38c18',
+      creditCompanyZone: 'c96f2407-df2a-40d8-80f3-df52c8be6419',
+      creditCompanyWoreda: 'ffcde0b9-76ed-42b9-b6c8-bbd32e8e7ac7',
     },
   },
   cardValidity: {
@@ -312,6 +318,12 @@ export const configSchema = {
     _default: true,
     _description:
       'When true, shows a warning banner in the order basket if the active visit has no primary (rank 1) diagnosis. Order save enforcement is controlled only by the ethiopiaemrcore backend global properties.',
+  },
+  showOrderBasketPaymentMethodBanner: {
+    _type: Type.Boolean,
+    _default: true,
+    _description:
+      'When true, shows a warning banner in the order basket if the active visit has no payment method recorded at MRU. Order save enforcement is controlled only by the ethiopiaemrcore backend global properties.',
   },
   visitNoteConfig: notesConfigSchema,
   disableEmptyTabs: {
@@ -499,8 +511,14 @@ export type ClinicalWorkflowConfig = {
     shi?: {
       shiId: string;
       shiExpiryDate: string;
+      shiRegion?: string;
+      shiZone?: string;
+      shiWoreda?: string;
     };
     creditCompany?: string;
+    creditCompanyRegion?: string;
+    creditCompanyZone?: string;
+    creditCompanyWoreda?: string;
   };
   cardValidity: {
     lastConsultationDateAttributeTypeUuid: string;
@@ -544,6 +562,8 @@ export type ClinicalWorkflowConfig = {
   nurseDischargeConfirmationYesConceptUuid: string;
   legacySummaryDisplayEnabled: boolean;
   showOrderBasketDiagnosisBanner: boolean;
+  showOrderBasketPaymentMethodBanner: boolean;
+  visitNoteConfig: VisitNoteConfigObject;
 };
 
 export interface VisitNoteConfig {

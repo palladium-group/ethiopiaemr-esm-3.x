@@ -14,12 +14,13 @@ export const PaymentHistoryViewer = () => {
   const headers = useMemo(
     () => [
       { header: t('billDate', 'Date'), key: 'dateCreated' },
-      { header: t('patientName', 'Patient Name'), key: 'patientName' },
-      { header: t('identifier', 'Identifier'), key: 'identifier' },
-      { header: t('totalAmount', 'Total Amount'), key: 'totalAmount' },
-      { header: t('billingService', 'Service'), key: 'billingService' },
-      { header: t('referenceCodes', ' Reference Codes'), key: 'referenceCodes' },
-      { header: t('status', 'Status'), key: 'status' },
+      { header: t('receipt', 'Receipt'), key: 'receiptNumber' },
+      { header: t('patient', 'Patient'), key: 'patientName' },
+      { header: t('services', 'Services'), key: 'serviceCount' },
+      { header: t('payments', 'Payments'), key: 'paymentCount' },
+      { header: t('billed', 'Billed'), key: 'billedAmount' },
+      { header: t('paid', 'Paid'), key: 'totalAmount' },
+      { header: t('exempted', 'Exempted'), key: 'exemptedAmount' },
     ],
     [t],
   );

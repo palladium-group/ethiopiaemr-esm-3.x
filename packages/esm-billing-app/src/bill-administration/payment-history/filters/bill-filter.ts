@@ -1,4 +1,13 @@
-import { Filter, MappedBill } from '../../../types';
+import { Filter, LineItem, MappedBill, PaymentStatus } from '../../../types';
+
+// Exemptions are a line-item status, not a payment mode, but cashiers filter on them alongside the modes.
+export const EXEMPTED_FILTER = 'Exempted';
+
+export const isExemptedItem = (item: LineItem) => item.paymentStatus === PaymentStatus.EXEMPTED;
+
+/** Whether exempted items belong in the report for the chosen payment types (none chosen means all). */
+export const includesExemptions = (paymentMethods: Array<string> = []) =>
+  !paymentMethods.length || paymentMethods.includes(EXEMPTED_FILTER);
 
 const createPaymentMethodFilter =
   (paymentMethods: Array<string>) =>
@@ -7,12 +16,13 @@ const createPaymentMethodFilter =
     if (!paymentMethods || paymentMethods.length === 0) {
       return bill;
     }
+    const paymentModes = paymentMethods.filter((method) => method !== EXEMPTED_FILTER);
 
     // Create a new bill object with filtered payments
     return {
       ...bill,
       payments: bill.payments.filter((payment) =>
-        paymentMethods.some((method) => payment.instanceType.name.toLowerCase() === method.toLowerCase()),
+        paymentModes.some((method) => payment.instanceType.name.toLowerCase() === method.toLowerCase()),
       ),
     };
   };
@@ -26,16 +36,37 @@ const createServiceTypesFilter =
     return bill.lineItems.some((item) => serviceUuids.includes(item.serviceTypeUuid));
   };
 
+const createTimesheetFilter =
+  (timesheet: Filter['timesheet']) =>
+  (bill: MappedBill): MappedBill => {
+    if (!timesheet) {
+      return bill;
+    }
+    const clockIn = new Date(timesheet.clockIn).getTime();
+    const clockOut = timesheet.clockOut ? new Date(timesheet.clockOut).getTime() : Infinity;
+    return {
+      ...bill,
+      payments: bill.payments.filter((payment) => {
+        const paidAt = new Date(payment.dateCreated).getTime();
+        return paidAt >= clockIn && paidAt <= clockOut;
+      }),
+    };
+  };
+
 // Main filtering function
 export const filterBills = (bills: Array<MappedBill>, filters: Filter): Array<MappedBill> => {
-  const { paymentMethods = [], serviceTypes = [], cashiers = [], status } = filters;
-  const billsWithFilteredPayments = bills.map(createPaymentMethodFilter(paymentMethods));
+  const { paymentMethods = [], serviceTypes = [], cashiers = [], status, timesheet } = filters;
+  const billsWithFilteredPayments = bills
+    .map(createPaymentMethodFilter(paymentMethods))
+    .map(createTimesheetFilter(timesheet));
 
   const otherFilters = [
     createServiceTypesFilter(serviceTypes),
-    (bill: MappedBill) => !cashiers.length || cashiers.includes(bill.cashier.uuid),
+    (bill: MappedBill) => !cashiers.length || cashiers.includes(bill.cashier?.uuid),
     (bill: MappedBill) => !status || bill.status === status,
-    (bill: MappedBill) => bill.payments.length > 0,
+    (bill: MappedBill) => !timesheet || bill.cashier?.uuid === timesheet.cashierUuid,
+    (bill: MappedBill) =>
+      bill.payments.length > 0 || (includesExemptions(paymentMethods) && bill.lineItems.some(isExemptedItem)),
   ];
 
   return billsWithFilteredPayments.filter((bill) => otherFilters.every((filterFn) => filterFn(bill)));

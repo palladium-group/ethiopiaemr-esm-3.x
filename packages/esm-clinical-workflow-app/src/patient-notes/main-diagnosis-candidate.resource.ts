@@ -9,12 +9,18 @@ function mainDiagnosisCandidatesSwrKey(
   primaryConceptUuids: ReadonlyArray<string>,
   options: ResolveMainDiagnosisCandidateOptions,
   enabled: boolean,
-): readonly [string, string, string, string] | null {
+): readonly [string, string, string, string, string] | null {
   if (!enabled || !primaryConceptUuids.length) {
     return null;
   }
   const sortedUuids = [...primaryConceptUuids].sort().join(',');
-  return ['mainDiagnosisCandidates', sortedUuids, options.esvIcd11ConceptSourceUuid, options.diagnosisConceptClass];
+  return [
+    'mainDiagnosisCandidates',
+    sortedUuids,
+    options.esvIcd11ConceptSourceUuid,
+    options.icd11WhoConceptSourceUuid ?? '',
+    options.diagnosisConceptClass,
+  ];
 }
 
 export function useMainDiagnosisCandidates(
