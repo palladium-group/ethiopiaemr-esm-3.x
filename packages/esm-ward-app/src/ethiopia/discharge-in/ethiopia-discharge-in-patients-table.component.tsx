@@ -34,7 +34,7 @@ import { usePatientLeaveBed } from './patient-leave-bed.resource';
 const EthiopiaDischargeInPatientsTable = () => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const { wardPatientGroupDetails } = useAppContext<WardViewContext>('ward-view-context') ?? {};
+  const { wardPatientGroupDetails, allWards } = useAppContext<WardViewContext>('ward-view-context') ?? {};
   const { bedLayouts, wardAdmittedPatientsWithBed, isLoading } = wardPatientGroupDetails ?? {};
   const { emrConfiguration, isLoadingEmrConfiguration } = useEmrConfiguration();
   const { handleLeaveBed } = usePatientLeaveBed();
@@ -46,6 +46,7 @@ const EthiopiaDischargeInPatientsTable = () => {
     { key: 'name', header: t('name', 'Name') },
     { key: 'gender', header: t('gender', 'Gender') },
     { key: 'age', header: t('age', 'Age') },
+    ...(allWards ? [{ key: 'ward', header: t('ward', 'Ward') }] : []),
     { key: 'bedNumber', header: t('bedNumber', 'Bed Number') },
     { key: 'daysAdmitted', header: t('daysInWard', 'Days in ward') },
     { key: 'billStatus', header: t('billStatus', 'Bill Status') },
@@ -123,6 +124,7 @@ const EthiopiaDischargeInPatientsTable = () => {
         ),
         gender: patient.patient?.person?.gender ?? '--',
         age: patient.patient?.person?.age ?? '--',
+        ward: patient.bed?.location ?? '--',
         bedNumber: patient.bed?.bedNumber ?? '--',
         daysAdmitted,
         billStatus: patient.patient?.uuid ? (

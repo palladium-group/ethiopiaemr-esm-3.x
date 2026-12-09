@@ -12,6 +12,7 @@ export function bedLayoutToBed(bedLayout: BedLayout): Bed {
     row: bedLayout.rowNumber,
     column: bedLayout.columnNumber,
     status: bedLayout.status,
+    location: bedLayout.location,
   };
 }
 

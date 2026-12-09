@@ -12,7 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@carbon/react';
-import { formatDatetime, parseDate, showModal } from '@openmrs/esm-framework';
+import { formatDatetime, parseDate, showModal, useAppContext } from '@openmrs/esm-framework';
 import React, { useMemo, useState } from 'react';
 import { useWardPatientSearch } from '../ward-view/ward-view-ui.store';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +30,7 @@ import styles from './ward-patient.scss';
 const DischargePatients = () => {
   const { t } = useTranslation();
   const search = useWardPatientSearch();
+  const allWards = useAppContext<{ allWards?: boolean }>('ward-view-context')?.allWards;
 
   const {
     encounters,
@@ -51,6 +52,7 @@ const DischargePatients = () => {
     { key: 'name', header: t('name', 'Name') },
     { key: 'gender', header: t('gender', 'Gender') },
     { key: 'age', header: t('age', 'Age') },
+    ...(allWards ? [{ key: 'ward', header: t('ward', 'Ward') }] : []),
     { key: 'bedNumber', header: t('bedNumber', 'Bed Number') },
     { key: 'daysAdmitted', header: t('durationOnWard', 'Duration on Ward') },
   ];
@@ -69,6 +71,7 @@ const DischargePatients = () => {
           name: <HyperLinkPatientCell patientName={encounter.patient.name} patientUuid={encounter.patient.uuid} />,
           gender: <PatientGenderCell patientUuid={encounter.patient.uuid} />,
           age: <PatientAgeCell patientUuid={encounter.patient.uuid} />,
+          ward: encounter.locationDisplay,
           bedNumber: '--',
           daysAdmitted: <PatientDayInWardCell patientUuid={encounter.patient.uuid} encounterUuid={encounter.uuid} />,
         };
@@ -91,7 +94,11 @@ const DischargePatients = () => {
         {({ rows, headers, getHeaderProps, getRowProps, getTableProps, getCellProps, getTableContainerProps }) => (
           <TableContainer
             title={t('dischargedPatientsTitle', 'Discharged patients')}
-            description={t('dischargedPatientsDescription', 'Patients discharged from this ward.')}
+            description={
+              allWards
+                ? t('dischargedFromAllWards', 'Patients discharged from every ward.')
+                : t('dischargedPatientsDescription', 'Patients discharged from this ward.')
+            }
             {...getTableContainerProps()}>
             <Table {...getTableProps()} aria-label={t('discharged', 'Discharged')}>
               <TableHead>

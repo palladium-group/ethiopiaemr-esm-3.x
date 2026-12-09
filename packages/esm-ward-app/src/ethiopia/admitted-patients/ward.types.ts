@@ -19,6 +19,8 @@ export interface Bed {
   row: number;
   column: number;
   status: BedStatus;
+  /** Ward name, set when a bed is shown outside a single ward. */
+  location?: string;
 }
 
 export interface BedLayout {
@@ -85,6 +87,7 @@ export type WardPatient = {
 export interface WardPatientGroupDetails {
   bedLayouts?: BedLayout[];
   wardAdmittedPatientsWithBed?: Map<string, InpatientAdmission>;
+  wardUnassignedPatientsList?: InpatientAdmission[];
   inpatientRequestResponse?: InpatientRequestResponse;
   isLoading?: boolean;
   mutate?: () => void;
@@ -93,6 +96,8 @@ export interface WardPatientGroupDetails {
 export interface WardViewContext {
   wardPatientGroupDetails: WardPatientGroupDetails;
   WardPatientHeader: React.ComponentType<{ wardPatient: WardPatient }>;
+  /** True on the landing page that combines every ward. */
+  allWards?: boolean;
 }
 
 export interface WardAppConfigSlice {

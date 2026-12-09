@@ -21,8 +21,9 @@ import {
   Workspace2,
   type Workspace2DefinitionProps,
 } from '@openmrs/esm-framework';
+import { useAdmissionLocation } from '../../hooks/useAdmissionLocation';
+import useWardLocation from '../../hooks/useWardLocation';
 import BedSelector from '../bed-swap/bed-selector.component';
-import { useWardLocation } from '../bed-swap/useWardLocation';
 import type { WardPatient, WardViewContext } from '../admitted-patients/ward.types';
 import type { WardPatient as KenyaWardPatient } from '../../types';
 import WardPatientWorkspaceBanner from '../../ward-workspace/patient-banner/patient-banner.component';
@@ -38,14 +39,23 @@ const EthiopiaAdmitPatientFormWorkspace: React.FC<Workspace2DefinitionProps<{ wa
   const { patient, visit } = wardPatient ?? {};
   const sourceVisit = resolveWardPatientVisit(wardPatient) ?? visit;
   const { t } = useTranslation();
-  const { location, isLoadingLocation, errorFetchingLocation } = useWardLocation();
+  const requestedWardUuid = wardPatient?.inpatientRequest?.dispositionLocation?.uuid;
+  const { location, isLoadingLocation, errorFetchingLocation } = useWardLocation(requestedWardUuid);
+  const { admissionLocation, isLoading: isLoadingRequestedBeds } = useAdmissionLocation(
+    undefined,
+    requestedWardUuid ?? null,
+  );
   const { wardPatientGroupDetails } = useAppContext<WardViewContext>('ward-view-context') ?? {};
   const { mutate: globalMutate } = useSWRConfig();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showErrorNotifications, setShowErrorNotifications] = useState(false);
 
-  const beds = useMemo(() => wardPatientGroupDetails?.bedLayouts ?? [], [wardPatientGroupDetails?.bedLayouts]);
-  const isLoadingBeds = wardPatientGroupDetails?.isLoading || isLoadingLocation;
+  const beds = useMemo(
+    () => (requestedWardUuid ? admissionLocation?.bedLayouts ?? [] : wardPatientGroupDetails?.bedLayouts ?? []),
+    [admissionLocation?.bedLayouts, requestedWardUuid, wardPatientGroupDetails?.bedLayouts],
+  );
+  const isLoadingBeds =
+    (requestedWardUuid ? isLoadingRequestedBeds : wardPatientGroupDetails?.isLoading) || isLoadingLocation;
 
   const zodSchema = useMemo(
     () =>

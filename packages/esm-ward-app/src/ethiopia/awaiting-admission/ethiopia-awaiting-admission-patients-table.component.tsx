@@ -30,7 +30,7 @@ import styles from './ethiopia-awaiting-admission-patients-table.scss';
 const EthiopiaAwaitingAdmissionPatientsTable = () => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const { wardPatientGroupDetails } = useAppContext<WardViewContext>('ward-view-context') ?? {};
+  const { wardPatientGroupDetails, allWards } = useAppContext<WardViewContext>('ward-view-context') ?? {};
   const { inpatientRequests, isLoading, error } = wardPatientGroupDetails?.inpatientRequestResponse ?? {};
   const [pageSize, setPageSize] = useState(5);
 
@@ -40,6 +40,7 @@ const EthiopiaAwaitingAdmissionPatientsTable = () => {
     { key: 'name', header: t('name', 'Name') },
     { key: 'gender', header: t('gender', 'Gender') },
     { key: 'age', header: t('age', 'Age') },
+    ...(allWards ? [{ key: 'ward', header: t('ward', 'Ward') }] : []),
     { key: 'bedNumber', header: t('bedNumber', 'Bed Number') },
     { key: 'daysAdmitted', header: t('daysInQueue', 'Days in queue') },
     { key: 'action', header: t('action', 'Action') },
@@ -85,6 +86,7 @@ const EthiopiaAwaitingAdmissionPatientsTable = () => {
         ),
         gender: request.patient?.person?.gender ?? '--',
         age: request.patient?.person?.age ?? '--',
+        ward: request.dispositionLocation?.display ?? '--',
         bedNumber: '--',
         daysAdmitted: daysInQueue,
         action: <WardAdmissionRequestActions request={request} />,

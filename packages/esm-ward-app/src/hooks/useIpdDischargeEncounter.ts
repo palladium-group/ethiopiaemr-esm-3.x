@@ -4,6 +4,7 @@ import {
   fhirBaseUrl,
   openmrsFetch,
   restBaseUrl,
+  useAppContext,
   useConfig,
   useEmrConfiguration,
   useFhirPagination,
@@ -91,17 +92,19 @@ function parseDisplayText(displayText: string): { name: string; openmrsId: strin
 
 export const useIpdDischargeEncounter = () => {
   const { emrConfiguration, isLoadingEmrConfiguration, errorFetchingEmrConfiguration } = useEmrConfiguration();
+  const allWards = useAppContext<{ allWards?: boolean }>('ward-view-context')?.allWards;
   const { isLoadingLocation, location, errorFetchingLocation } = useWardLocation();
   const pageSizes = [10, 20, 50, 100];
   const [currPageSize, setCurrPageSize] = useState(10);
 
   const urls = useMemo(() => {
-    if (!location || !emrConfiguration?.exitFromInpatientEncounterType?.uuid) {
+    const encounterTypeUuid = emrConfiguration?.exitFromInpatientEncounterType?.uuid;
+    if (!encounterTypeUuid || (!allWards && !location)) {
       return null;
-    } else {
-      return `${fhirBaseUrl}/Encounter?_summary=data&type=${emrConfiguration?.exitFromInpatientEncounterType?.uuid}&location=${location?.uuid}`;
     }
-  }, [location, emrConfiguration]);
+    const locationFilter = allWards ? '' : `&location=${location?.uuid}`;
+    return `${fhirBaseUrl}/Encounter?_summary=data&type=${encounterTypeUuid}${locationFilter}`;
+  }, [allWards, location, emrConfiguration]);
   const { data, isLoading, error, paginated, currentPage, goTo, totalCount, currentPageSize } =
     useFhirPagination<Entry>(urls, currPageSize);
   const encounters = useMemo(() => {
@@ -117,12 +120,13 @@ export const useIpdDischargeEncounter = () => {
         visitUuid,
         patient: { uuid: patientUuid, openmrsId, name },
         encounterDateTime: entry.period?.start,
+        locationDisplay: entry.location?.[0]?.location?.display ?? '--',
       };
     });
   }, [data]);
   return {
     encounters,
-    isLoading: isLoading || isLoadingLocation || isLoadingEmrConfiguration,
+    isLoading: isLoading || (!allWards && isLoadingLocation) || isLoadingEmrConfiguration,
     error: error || errorFetchingLocation || errorFetchingEmrConfiguration,
     paginated,
     currentPage,

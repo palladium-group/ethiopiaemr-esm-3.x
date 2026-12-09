@@ -33,7 +33,7 @@ import type { WardAppConfigSlice, WardViewContext } from './ward.types';
 
 const EthiopiaAdmittedPatientsTable = () => {
   const [search, setSearch] = useState('');
-  const { wardPatientGroupDetails } = useAppContext<WardViewContext>('ward-view-context') ?? {};
+  const { wardPatientGroupDetails, allWards } = useAppContext<WardViewContext>('ward-view-context') ?? {};
   const { isLoading } = wardPatientGroupDetails ?? {};
   const { t } = useTranslation();
   const config = useConfig<WardAppConfigSlice>();
@@ -43,6 +43,7 @@ const EthiopiaAdmittedPatientsTable = () => {
     { key: 'name', header: t('name', 'Name') },
     { key: 'gender', header: t('gender', 'Gender') },
     { key: 'age', header: t('age', 'Age') },
+    ...(allWards ? [{ key: 'ward', header: t('ward', 'Ward') }] : []),
     { key: 'bedNumber', header: t('bedNumber', 'Bed Number') },
     { key: 'daysAdmitted', header: t('daysInWard', 'Days in ward') },
     { key: 'action', header: t('action', 'Action') },
@@ -80,6 +81,7 @@ const EthiopiaAdmittedPatientsTable = () => {
         ),
         gender: patient.patient?.person?.gender ?? '--',
         age: patient.patient?.person?.age ?? '--',
+        ward: patient.bed?.location ?? '--',
         bedNumber: patient.bed?.bedNumber ?? '--',
         daysAdmitted,
         action: (
