@@ -13,6 +13,7 @@ export function bedLayoutToBed(bedLayout: BedLayout): Bed {
     column: bedLayout.columnNumber,
     status: bedLayout.status,
     location: bedLayout.location,
+    wardUuid: bedLayout.wardUuid,
   };
 }
 

@@ -16,6 +16,7 @@ import Metrics, { type Metric } from '../../ward-view/linelist-wards/Metrics';
 import Ward from '../../ward-view/ward.component';
 import WardViewContentWrapper from '../../ward-view/ward-view-content-wrapper';
 import { resetWardViewUi, updateWardViewUi } from '../../ward-view/ward-view-ui.store';
+import { WardListError } from '../admitted-patients/ward-list-error.component';
 import type { WardViewContext } from '../admitted-patients/ward.types';
 import { useAllWardsPatientGrouping } from './use-all-wards-patient-grouping';
 
@@ -38,6 +39,12 @@ const AllWardsView: React.FC = () => {
       <Header title={t('allWards', 'All wards')} showWardNavigation={false} actions={<AddPatientToWardButton />}>
         <Filters inline />
       </Header>
+      {wardPatientGroupDetails.error && !wardPatientGroupDetails.isLoading ? (
+        <WardListError
+          title={t('unableToLoadWardLists', 'Unable to load ward lists')}
+          onRetry={() => wardPatientGroupDetails.mutate?.()}
+        />
+      ) : null}
       <AllWardsMetrics />
       <WardViewContentWrapper
         cardView={<Ward wardBeds={<DefaultWardBeds />} wardUnassignedPatients={<DefaultWardUnassignedPatients />} />}

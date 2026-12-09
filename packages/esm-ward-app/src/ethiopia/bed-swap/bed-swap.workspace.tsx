@@ -17,6 +17,7 @@ import type { WardPatient as KenyaWardPatient } from '../../types';
 import WardPatientWorkspaceBanner from '../../ward-workspace/patient-banner/patient-banner.component';
 import BedSelector from './bed-selector.component';
 import { exchangePatientBeds, movePatientToBed } from './bed-swap.resource';
+import { bedsInPatientWard, resolvePatientWardUuid } from './patient-ward-beds';
 import styles from './bed-swap-form.scss';
 import { useEmrConfiguration } from './useEmrConfiguration';
 import { useWardLocation } from './useWardLocation';
@@ -33,13 +34,18 @@ const BedSwapWorkspace: React.FC<Workspace2DefinitionProps<WardPatientWorkspaceP
   const { t } = useTranslation();
   const { wardPatientGroupDetails } = useAppContext<WardViewContext>('ward-view-context') ?? {};
   const { emrConfiguration, isLoadingEmrConfiguration, errorFetchingEmrConfiguration } = useEmrConfiguration();
-  const { location, isLoadingLocation } = useWardLocation();
+  const allBeds = useMemo(() => wardPatientGroupDetails?.bedLayouts ?? [], [wardPatientGroupDetails?.bedLayouts]);
+  const patientWardUuid = useMemo(
+    () => resolvePatientWardUuid(wardPatient.inpatientAdmission, sourceBed?.id, allBeds),
+    [allBeds, sourceBed?.id, wardPatient.inpatientAdmission],
+  );
+  const { location, isLoadingLocation, errorFetchingLocation } = useWardLocation(patientWardUuid);
   const { currentProvider } = useSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showErrorNotifications, setShowErrorNotifications] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
-  const beds = useMemo(() => wardPatientGroupDetails?.bedLayouts ?? [], [wardPatientGroupDetails?.bedLayouts]);
+  const beds = useMemo(() => bedsInPatientWard(allBeds, patientWardUuid), [allBeds, patientWardUuid]);
   const isLoadingBeds = wardPatientGroupDetails?.isLoading || isLoadingLocation;
 
   const zodSchema = useMemo(
@@ -253,6 +259,18 @@ const BedSwapWorkspace: React.FC<Workspace2DefinitionProps<WardPatientWorkspaceP
         className={classNames(styles.formContainer, styles.workspaceContent)}>
         <div>
           <WardPatientWorkspaceBanner wardPatient={wardPatient as unknown as KenyaWardPatient} />
+          {errorFetchingLocation && (
+            <div className={styles.formError}>
+              <InlineNotification
+                kind="error"
+                title={t('unableToLoadPatientWard', "The patient's ward could not be loaded")}
+                subtitle={t('retryWardLocation', 'Close this form and try the bed swap again.')}
+                lowContrast
+                hideCloseButton
+              />
+            </div>
+          )}
+
           {errorFetchingEmrConfiguration && (
             <div className={styles.formError}>
               <InlineNotification
@@ -278,6 +296,7 @@ const BedSwapWorkspace: React.FC<Workspace2DefinitionProps<WardPatientWorkspaceP
                 currentPatient={sourcePatient}
                 selectedBedId={value}
                 error={error}
+                locationName={location?.display}
                 onChange={onChange}
               />
             )}
@@ -307,8 +326,10 @@ const BedSwapWorkspace: React.FC<Workspace2DefinitionProps<WardPatientWorkspaceP
             size="xl"
             disabled={
               isLoadingEmrConfiguration ||
+              isLoadingLocation ||
               isSubmitting ||
               !!errorFetchingEmrConfiguration ||
+              !!errorFetchingLocation ||
               !selectedBed ||
               selectedBed.patients.length > 1
             }>

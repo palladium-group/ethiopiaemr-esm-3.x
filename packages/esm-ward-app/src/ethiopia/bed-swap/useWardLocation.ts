@@ -13,19 +13,20 @@ function useLocation(locationUuid: string | null) {
   );
 }
 
-export function useWardLocation() {
+export function useWardLocation(overrideLocation?: string) {
   const { pathname } = window.location;
   const segment = pathname.split('/').at(-1);
   const locationUuidFromUrl = isUUID(segment) ? segment : null;
+  const locationUuid = overrideLocation || locationUuidFromUrl;
   const { sessionLocation } = useSession();
   const {
     data: locationResponse,
     isLoading: isLoadingLocation,
     error: errorFetchingLocation,
-  } = useLocation(locationUuidFromUrl);
+  } = useLocation(locationUuid);
 
   return {
-    location: locationUuidFromUrl ? locationResponse?.data : sessionLocation,
+    location: locationUuid ? locationResponse?.data : sessionLocation,
     isLoadingLocation,
     errorFetchingLocation,
   };

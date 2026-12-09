@@ -28,6 +28,7 @@ import { countInclusiveDays } from '../stay-duration.utils';
 import { getOpenmrsId } from './admitted-patients.utils';
 import { buildWardPatients } from './build-ward-patients';
 import { EmptyState } from './empty-state.component';
+import { WardListError } from './ward-list-error.component';
 import { HyperLinkPatientCell } from './patient-cells';
 import type { WardAppConfigSlice, WardViewContext } from './ward.types';
 
@@ -114,6 +115,14 @@ const EthiopiaAdmittedPatientsTable = () => {
 
   if (isLoading) {
     return <DataTableSkeleton />;
+  }
+  if (wardPatientGroupDetails?.error) {
+    return (
+      <WardListError
+        title={t('unableToLoadAdmittedPatients', 'Unable to load admitted patients')}
+        onRetry={() => wardPatientGroupDetails.mutate?.()}
+      />
+    );
   }
   if (!patients.length) {
     return <EmptyState message={t('noAdmittedPatientsinCurrentward', 'No admitted patients in the current ward')} />;

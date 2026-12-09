@@ -13,6 +13,7 @@ interface BedSelectorProps {
   currentPatient: Patient;
   selectedBedId?: number;
   error?: FieldError;
+  locationName?: string;
   onChange(bedId: number): void;
   minBedCountToUseDropdown?: number;
 }
@@ -28,6 +29,7 @@ const BedSelector: React.FC<BedSelectorProps> = ({
   beds,
   isLoadingBeds,
   error,
+  locationName,
   onChange,
   currentPatient,
   minBedCountToUseDropdown = 16,
@@ -71,7 +73,7 @@ const BedSelector: React.FC<BedSelectorProps> = ({
       <InlineNotification
         kind="error"
         title={t('noBedsConfiguredForLocation', 'No beds configured for {{location}} location', {
-          location: location?.display,
+          location: locationName || location?.display,
         })}
         lowContrast
         hideCloseButton

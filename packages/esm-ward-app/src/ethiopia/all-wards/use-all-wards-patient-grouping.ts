@@ -34,6 +34,7 @@ export function useAllWardsPatientGrouping(): WardPatientGroupDetails {
   );
 
   const isLoading = locations.isLoading || requests.isLoading || admissions.isLoading;
+  const error = locations.error ?? admissions.error;
   const bedLayouts = useMemo(() => bedsForAllWards(locations.data ?? []), [locations.data]);
   const wardAdmittedPatientsWithBed = useMemo(() => admissionsByPatientUuid(admissions.data ?? []), [admissions.data]);
   const wardUnassignedPatientsList = useMemo(() => {
@@ -56,6 +57,7 @@ export function useAllWardsPatientGrouping(): WardPatientGroupDetails {
       mutate: requests.mutate,
     },
     isLoading,
+    error,
     mutate() {
       locations.mutate?.();
       requests.mutate?.();

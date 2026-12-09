@@ -5,21 +5,21 @@ describe('bedsForAllWards', () => {
   it('keeps real beds from every ward and labels them with the ward name', () => {
     const beds = bedsForAllWards([
       {
-        ward: { display: 'Medical ward' },
+        ward: { uuid: 'medical-ward', display: 'Medical ward' },
         bedLayouts: [
           { bedId: 1, bedNumber: 'MW-1', location: '', patients: [] },
           { bedId: 0, bedNumber: 'empty-slot' },
         ],
       },
       {
-        ward: { display: 'Surgical ward' },
+        ward: { uuid: 'surgical-ward', display: 'Surgical ward' },
         bedLayouts: [{ bedId: 2, bedNumber: 'SW-1', location: 'Surgical ward', patients: [] }],
       },
     ]);
 
-    expect(beds.map((bed) => [bed.bedNumber, bed.location])).toEqual([
-      ['MW-1', 'Medical ward'],
-      ['SW-1', 'Surgical ward'],
+    expect(beds.map((bed) => [bed.bedNumber, bed.location, bed.wardUuid])).toEqual([
+      ['MW-1', 'Medical ward', 'medical-ward'],
+      ['SW-1', 'Surgical ward', 'surgical-ward'],
     ]);
   });
 });

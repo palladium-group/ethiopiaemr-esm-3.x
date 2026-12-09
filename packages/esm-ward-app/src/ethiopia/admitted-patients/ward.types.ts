@@ -21,6 +21,8 @@ export interface Bed {
   status: BedStatus;
   /** Ward name, set when a bed is shown outside a single ward. */
   location?: string;
+  /** Ward location uuid, set when beds from more than one ward are listed together. */
+  wardUuid?: string;
 }
 
 export interface BedLayout {
@@ -32,6 +34,8 @@ export interface BedLayout {
   status: BedStatus;
   bedType: BedType;
   location: string;
+  /** Ward location uuid, set when beds from more than one ward are listed together. */
+  wardUuid?: string;
   patients: Patient[];
   bedTagMaps: Array<{
     uuid: string;
@@ -51,6 +55,7 @@ export interface InpatientAdmission {
     uuid?: string;
     encounterDatetime?: string;
   };
+  currentInpatientLocation?: { uuid?: string; display?: string };
   currentInpatientRequest?: InpatientRequest | null;
 }
 
@@ -90,6 +95,8 @@ export interface WardPatientGroupDetails {
   wardUnassignedPatientsList?: InpatientAdmission[];
   inpatientRequestResponse?: InpatientRequestResponse;
   isLoading?: boolean;
+  /** Set when the bed list or the admission list failed to load. */
+  error?: Error;
   mutate?: () => void;
 }
 

@@ -1,5 +1,6 @@
 import {
   DataTable,
+  DataTableSkeleton,
   OverflowMenu,
   OverflowMenuItem,
   Pagination,
@@ -18,6 +19,7 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getOpenmrsId, bedLayoutToBed } from '../admitted-patients/admitted-patients.utils';
 import { EmptyState } from '../admitted-patients/empty-state.component';
+import { WardListError } from '../admitted-patients/ward-list-error.component';
 import { HyperLinkPatientCell } from '../admitted-patients/patient-cells';
 import type { WardAppConfigSlice, WardPatient, WardViewContext } from '../admitted-patients/ward.types';
 import { findEncounterDatetimeByType } from '../bed-fee/bed-fee.utils';
@@ -175,6 +177,17 @@ const EthiopiaDischargeInPatientsTable = () => {
     t,
   ]);
 
+  if (isLoading) {
+    return <DataTableSkeleton />;
+  }
+  if (wardPatientGroupDetails?.error) {
+    return (
+      <WardListError
+        title={t('unableToLoadDischargeInPatients', 'Unable to load discharge-in patients')}
+        onRetry={() => wardPatientGroupDetails.mutate?.()}
+      />
+    );
+  }
   if (!patients.length) {
     return <EmptyState message={t('noDischargeInpatients', 'No Discharge in patients')} />;
   }

@@ -18,6 +18,7 @@ export function bedsForAllWards(locations: AllWardsAdmissionLocation[]): BedLayo
         (layout) =>
           ({
             ...layout,
+            wardUuid: location.ward?.uuid,
             location: layout.location || wardName,
             patients: layout.patients ?? [],
             bedTagMaps: layout.bedTagMaps ?? [],
