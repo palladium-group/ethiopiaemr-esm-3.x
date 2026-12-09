@@ -36,11 +36,25 @@ const createServiceTypesFilter =
     return bill.lineItems.some((item) => serviceUuids.includes(item.serviceTypeUuid));
   };
 
-/** Who took the payment. Bills also carry a cashier, but that is whoever created the bill (often a clinician). */
+/**
+ * Who took the payment, e.g. "finance finance finance (finance)".
+ * Don't use bill.cashier: the backend sets it to whoever created the bill, which is usually the clinician
+ * whose order generated it, not a cashier.
+ * The payment REST resource (kenyaEMRCashier PaymentResource) only exposes the payment creator's display
+ * name (`cashierName`, user.getDisplayString()), with no uuid, so cashiers are identified by this name.
+ * It includes the username, which is unique, so two people with the same full name still stay apart here.
+ */
 export const paymentCashier = (payment: MappedBill['payments'][number]) => payment.cashierName;
 
-// shortcut: timesheets name a provider and payments name a user, with no shared id, so match on the person's name;
-// match on uuid once the payment REST representation exposes the creator's provider.
+/**
+ * Whether a timesheet belongs to the cashier who took a payment.
+ * Timesheets name a provider ("12-5 - finance finance finance": identifier - person name), while payments
+ * name a user ("finance finance finance (finance)": person name (username)). With no shared id, we split the
+ * provider display on " - " to get the person name, then check that the payment's name starts with it.
+ * Limit: two cashiers with the same full name match each other's timesheets.
+ * shortcut: name match, until PaymentResource exposes the payment creator's provider uuid; then compare uuids
+ * and delete this function.
+ */
 export const isCashierTimesheet = (providerDisplay: string, cashierName: string) => {
   const personName = providerDisplay.split(' - ').pop().trim();
   return cashierName === personName || cashierName.startsWith(`${personName} `);

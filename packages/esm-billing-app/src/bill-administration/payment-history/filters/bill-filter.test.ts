@@ -198,7 +198,7 @@ describe('Bill Filter', () => {
     });
   });
 
-  it("matches a timesheet's provider to the payment taker by person name", () => {
+  it('matches a timesheet to the payment taker by person name, since timesheets and payments share no id', () => {
     expect(isCashierTimesheet('5-9 - Abebe Kebede', 'Abebe Kebede')).toBe(true);
     expect(isCashierTimesheet('Abebe Kebede', 'Abebe Kebede (abebe)')).toBe(true);
     expect(isCashierTimesheet('5-9 - Abebe', 'Abebech Tola')).toBe(false);
