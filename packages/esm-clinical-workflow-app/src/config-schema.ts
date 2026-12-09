@@ -408,11 +408,6 @@ export const configSchema = {
     _type: Type.String,
     _default: 'Routine Immunization Register',
   },
-  inpatientOrderSheetFormUuid: {
-    _type: Type.UUID,
-    _description: 'UUID of the Inpatient Order Sheet form',
-    _default: '038fea05-4091-4a08-a24c-5fc7e4d11b82',
-  },
   inPatientVisitTypeUuid: {
     _type: Type.UUID,
     _description: 'Visit type UUID for inpatient visits; used to enable discharge actions',
@@ -558,7 +553,6 @@ export type ClinicalWorkflowConfig = {
   transferNoteConceptUuid: string;
   transferDestinationLocationConceptUuid: string;
   recentDiagnosesCount: number;
-  inpatientOrderSheetFormUuid: string;
   inPatientVisitTypeUuid: string;
   inpatientDischargeFormUuid: string;
   inpatientDischargeFormName: string;

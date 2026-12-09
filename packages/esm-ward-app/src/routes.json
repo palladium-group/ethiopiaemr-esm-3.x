@@ -1,0 +1,431 @@
+{
+  "$schema": "https://json.openmrs.org/routes.schema.json",
+  "backendDependencies": {
+    "webservices.rest": ">=3.0.0 <4.0.0",
+    "emrapi": ">=3.0.0 <4.0.0",
+    "bedmanagement": ">=7.0.0"
+  },
+  "optionalBackendDependencies": {
+    "bedmanagement": {
+      "version": "^6.0.0 || 6.0.0-SNAPSHOT",
+      "feature": {
+        "flagName": "bedmanagement-module",
+        "label": "Ward App Patient Service",
+        "description": "This module, if installed, provides services for managing patients admitted to the ward."
+      }
+    }
+  },
+  "extensions": [
+    {
+      "name": "ward-dashboard-link",
+      "component": "wardDashboardLink",
+      "slot": "homepage-dashboard-slot",
+      "meta": {
+        "name": "ward",
+        "slot": "ward-dashboard-slot",
+        "title": "Wards"
+      }
+    },
+    {
+      "component": "root",
+      "name": "ward-dashboard",
+      "slot": "ward-dashboard-slot"
+    },
+    {
+      "component": "wardView",
+      "name": "ward-view",
+      "slot": "ward-view-slot"
+    },
+    {
+      "component": "wardPatientActionButtonExtension",
+      "name": "ward-patient-action-button",
+      "slot": "action-menu-ward-patient-items-slot"
+    },
+    {
+      "component": "wardPatientNotesActionButtonExtension",
+      "name": "ward-inpatient-notes-form-action-button",
+      "slot": "action-menu-ward-patient-items-slot"
+    },
+    {
+      "component": "coloredObsTagCardRowExtension",
+      "name": "colored-obs-tags-card-row",
+      "slot": "ward-patient-card-slot"
+    },
+    {
+      "name": "transfer-swap-patient-siderail-button",
+      "slot": "action-menu-ward-patient-items-slot",
+      "component": "patientTransferAndSwapWorkspaceSiderailIcon"
+    },
+    {
+      "name": "patient-discharge-siderail-button",
+      "slot": "action-menu-ward-patient-items-slot",
+      "component": "patientDischargeWorkspaceSideRailIcon"
+    },
+    {
+      "name": "clinical-forms-workspace-siderail-button",
+      "component": "clinicalFormWorkspaceSideRailIcon",
+      "slot": "action-menu-ward-patient-items-slot"
+    },
+    {
+      "name": "admission-requests-workspace-siderail-button",
+      "component": "admissionRequestsWorkspaceSideRailIcon",
+      "slot": "action-menu-ward-patient-admission-requests-items-slot"
+    },
+    {
+      "name": "create-admission-request-workspace-siderail-button",
+      "component": "createAdmissionEncounterWorkspaceSideRailIcon",
+      "slot": "action-menu-ward-patient-admission-requests-items-slot"
+    },
+    {
+      "component": "defaultWardView",
+      "name": "default-ward",
+      "slot": "default-ward"
+    },
+    {
+      "component": "maternalWardView",
+      "name": "maternal-ward",
+      "slot": "maternal-ward"
+    },
+    {
+      "name": "ward-patients-awaiting-admission",
+      "component": "wardPatientsAwaitingAdmissionTable",
+      "slot": "ward-patients-awaiting-admission-slot"
+    },
+    {
+      "name": "ward-patients-admitted",
+      "component": "wardPatientsAdmittedTable",
+      "slot": "ward-patients-admitted-slot"
+    },
+    {
+      "name": "ward-patients-unassigned",
+      "component": "wardPatientsUnassignedTable",
+      "slot": "ward-patients-unassigned-slot"
+    },
+    {
+      "name": "ward-patients-discharge-in",
+      "component": "wardPatientsDischargeInTable",
+      "slot": "ward-patients-discharge-in-slot"
+    },
+    {
+      "name": "ward-patients-discharged",
+      "component": "wardPatientsDischargedTable",
+      "slot": "ward-patients-discharged-slot"
+    },
+    {
+      "component": "patientDischargeDocumentPreview",
+      "name": "patient-discharge-document-preview-modal"
+    },
+    {
+      "component": "wardPatientWorkspaceBanner",
+      "name": "ward-patient-workspace-banner",
+      "slot": "ward-workspace-patient-banner-slot"
+    },
+    {
+      "name": "in-patient-dashboard-link",
+      "component": "inPatientChartLink",
+      "order": 7,
+      "meta": {
+        "slot": "patient-chart-in-patient-dashboard-slot",
+        "path": "in-patient",
+        "layoutMode": "anchored",
+        "columns": 1,
+        "columnSpan": 1
+      }
+    },
+    {
+      "name": "in-patient-dashboard",
+      "slot": "patient-chart-in-patient-dashboard-slot",
+      "component": "inPatientChartDashboard",
+      "meta": {
+        "fullWidth": false
+      }
+    },
+    {
+      "name": "order-sheet",
+      "component": "orderSheet",
+      "slot": "ewf-admissions-dashboard-slot",
+      "online": true,
+      "offline": false
+    },
+    {
+      "name": "in-patient-admission-requests",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "inPatientAdmissionRequest",
+      "meta": {
+        "fullWidth": false,
+        "title": "admissionRequests"
+      }
+    },
+    {
+      "name": "in-patient-detail-view",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "inPatientDetailView",
+      "meta": {
+        "fullWidth": false,
+        "title": "inpatientDetails"
+      }
+    },
+    {
+      "name": "inpatient-partograph-view",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "inPatientPartographView",
+      "meta": {
+        "fullWidth": false,
+        "title": "partograph"
+      }
+    },
+    {
+      "name": "in-patient-treatment-chart",
+      "component": "inPatientTreatmentChart",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "meta": {
+        "fullWidth": false,
+        "title": "treatmentChart"
+      },
+      "order": 10
+    },
+    {
+      "name": "in-patient-blood-transfusion",
+      "component": "inPatientBloodTransfusion",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "meta": {
+        "fullWidth": false,
+        "title": "bloodTransfusion"
+      },
+      "order": 11
+    },
+        {
+      "name": "global-cds-alert-banner",
+      "slot": "patient-chart-clinical-encounter-slot",
+      "component": "globalCdsAlertBanner",
+      "order": 99,
+      "online": true,
+      "offline": false
+    },
+        {
+      "name": "maternal-and-child-health-labour-care-guide",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "labourCareGuide",
+      "meta":{
+          "title": "Labour Care Guide"
+       },
+      "order": 0,
+      "online": true,
+      "offline": false
+    },
+    {
+      "name": "case-identification-finding",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "caseIdentificationFinding",
+      "meta":{
+          "title": "cif"
+       },
+      "order": 0,
+      "online": true,
+      "offline": false
+    },
+    {
+      "name": "contact-listing",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "contactListing",
+      "meta":{
+          "title": "contactListing"
+       },
+      "order": 0,
+      "online": true,
+      "offline": false
+    },
+    {
+      "name": "case-followup",
+      "slot": "inpatient-dashboard-tabs-slot",
+      "component": "caseFollowUp",
+      "meta":{
+          "title": "caseFollowup"
+       },
+      "order": 0,
+      "online": true,
+      "offline": false
+    }
+  ],
+  "modals": [
+    {
+      "name": "ward-switch-modal",
+      "component": "wardSwitchModal"
+    },
+    {
+      "name": "generate-bed-fee-bill-dialog",
+      "component": "generateBedFeeBillDialog"
+    }
+  ],
+  "workspaces": [
+    {
+      "name": "admission-requests-workspace",
+      "component": "admissionRequestWorkspace",
+      "title": "admissionRequests",
+      "type": "pending-admission-requests",
+      "width": "wider"
+    },
+    {
+      "name": "create-admission-encounter-workspace",
+      "component": "createAdmissionEncounterWorkspace",
+      "title": "admitPatient",
+      "type": "patient-search-workspace",
+      "width": "wider"
+    },
+    {
+      "name": "ward-patient-notes-workspace",
+      "component": "wardPatientNotesWorkspace",
+      "type": "ward-patient-notes",
+      "title": "inpatientNotesWorkspaceTitle"
+    },
+    {
+      "name": "ward-patient-workspace",
+      "component": "wardPatientWorkspace",
+      "type": "ward",
+      "title": "Ward patient",
+      "width": "extra-wide"
+    },
+    {
+      "name": "ward-patient-clinical-forms-workspace",
+      "component": "patientClinicalFormsWorkspace",
+      "title": "clinicalForms",
+      "type": "ward-patient-clinical-forms",
+      "width": "wider"
+    }
+  ],
+  "workspaceGroups": [
+    {
+      "name": "ward-patient",
+      "members": [
+        "ward-patient-workspace",
+        "ward-patient-notes-workspace",
+        "patient-transfer-swap-workspace",
+        "patient-discharge-workspace",
+        "ward-patient-clinical-forms-workspace",
+        "add-drug-order",
+        "order-basket",
+        "add-lab-order"
+      ]
+    },
+    {
+      "name": "ward-patient-admission-requests",
+      "members": [
+        "admission-requests-workspace",
+        "create-admission-encounter-workspace"
+      ]
+    }
+  ],
+  "workspaces2": [
+    {
+      "name": "patient-transfer-request-workspace",
+      "component": "patientTransferRequestWorkspace",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "cancel-admission-request-workspace",
+      "component": "cancelAdmissionRequestWorkspace",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "admit-patient-form-workspace",
+      "component": "admitPatientFormWorkspace",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "patient-transfer-swap-workspace",
+      "component": "patientTransferAndSwapWorkspace",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "patient-admit-or-transfer-request-form",
+      "component": "patientAdmitOrTransferRequestForm",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "patient-bed-swap-form",
+      "component": "patientBedSwapForm",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "ethiopia-bed-swap-workspace",
+      "component": "ethiopiaBedSwapWorkspace",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "patient-discharge-workspace",
+      "component": "patientDischargeWorkspace",
+      "window": "kenyaemr-form-entry-window"
+    },
+    {
+      "name": "discharge-appointment-form-workspace",
+      "component": "@kenyaemr/esm-appointments-app#exportedAppointmentForm",
+      "window": "kenyaemr-form-entry-window"
+    },
+    {
+      "name": "ward-form-entry-workspace",
+      "component": "@openmrs/esm-patient-forms-app#exportedPatientFormEntryWorkspace",
+      "window": "ward-form-entry-workspace-window"
+    },
+    {
+      "name": "nursing-cardex-plan-workspace",
+      "component": "nursingCardexPlanWorkspace",
+      "window": "ewf-nursing-cardex"
+    },
+    {
+      "name": "maternity-inpatient-form-workspace",
+      "component": "maternityInpatientFormWorkspace",
+      "window": "maternity-inpatient-form-window"
+    },
+    {
+      "name": "create-ward-bill-workspace",
+      "component": "createWardBillWorkspace",
+      "window": "kenyaemr-esm-ward-window"
+    },
+    {
+      "name": "add-contact-form-workspace",
+      "component": "addContactFormWorkspace",
+      "window": "contact-list-window"
+    }
+  ],
+  "workspaceWindows2": [
+    {
+      "name": "kenyaemr-esm-ward-window",
+      "group": "kenyaemr-esm-ward-group",
+      "width": "wider",
+      "canMaximize": true
+    },
+    {
+      "name": "ewf-nursing-cardex",
+      "group": "kenyaemr-esm-ward-group",
+      "canMaximize": true
+    },
+    {
+      "name": "kenyaemr-form-entry-window",
+      "group": "kenyaemr-esm-ward-group",
+      "canMaximize": true,
+      "width": "extra-wide"
+    },
+    {
+      "name": "ward-form-entry-workspace-window",
+      "group": "patient-chart",
+      "width": "wider"
+    },
+    {
+      "name": "maternity-inpatient-form-window",
+      "group": "patient-chart",
+      "width": "extra-wide",
+      "canMaximize": true
+    },
+    {
+      "name": "contact-list-window",
+      "canMaximize": true,
+      "width":"wider",
+      "group":"patient-chart"
+    }
+  ],
+  "workspaceGroups2": [
+    {
+      "name": "kenyaemr-esm-ward-group"
+    }
+  ]
+}

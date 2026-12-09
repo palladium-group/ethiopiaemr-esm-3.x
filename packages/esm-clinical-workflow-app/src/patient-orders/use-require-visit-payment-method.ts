@@ -1,6 +1,6 @@
 import { useConfig, useVisit } from '@openmrs/esm-framework';
 import type { ClinicalWorkflowConfig } from '../config-schema';
-import { getVisitPaymentModeUuid } from '../ward/bed-fee/bed-fee.utils';
+import { getVisitPaymentModeUuid } from '../queue-room/visit-payment-mode';
 
 const DEFAULT_PAYMENT_METHOD_ATTRIBUTE_TYPE_UUID = 'e6cb0c3b-04b0-4117-9bc6-ce24adbda802';
 

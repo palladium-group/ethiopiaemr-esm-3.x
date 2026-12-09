@@ -1,0 +1,29 @@
+@use '@carbon/colors';
+@use '@carbon/layout';
+@use '@carbon/type';
+
+.form {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+}
+
+.grid {
+  margin: layout.$spacing-05;
+  padding-top: layout.$spacing-05;
+}
+
+.modeHint {
+  @include type.type-style('helper-text-01');
+  margin-top: layout.$spacing-03;
+  color: colors.$gray-70;
+}
+
+.btnSet {
+  :global(.cds--btn) {
+    max-width: none;
+    width: 50%;
+  }
+}
