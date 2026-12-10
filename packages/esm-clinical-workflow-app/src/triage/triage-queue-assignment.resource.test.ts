@@ -1,6 +1,10 @@
 import { openmrsFetch, restBaseUrl, type Visit } from '@openmrs/esm-framework';
+import type { QueueEntry } from '../types';
 import {
   buildTriageAssignmentCountUrl,
+  endActiveQueueEntriesForPatient,
+  formatQueueEntriesDisplay,
+  formatQueueEntryDisplay,
   queueOptionLabel,
   setAssignedQueueVisitAttribute,
 } from './triage-queue-assignment.resource';
@@ -138,6 +142,161 @@ describe('setAssignedQueueVisitAttribute', () => {
             },
           ],
         }),
+      }),
+    );
+  });
+});
+
+describe('formatQueueEntryDisplay and formatQueueEntriesDisplay', () => {
+  it('formats queue name and location without duplicating location name', () => {
+    expect(
+      formatQueueEntryDisplay({
+        uuid: 'qe-1',
+        queue: { name: 'Adult OPD', location: { name: 'OPD Room 1' } },
+      } as QueueEntry),
+    ).toBe('Adult OPD (OPD Room 1)');
+
+    expect(
+      formatQueueEntryDisplay({
+        uuid: 'qe-2',
+        queue: { name: 'Emergency Triage', location: { name: 'Emergency' } },
+      } as QueueEntry),
+    ).toBe('Emergency Triage');
+  });
+
+  it('deduplicates and joins multiple active queue entry labels', () => {
+    const label = formatQueueEntriesDisplay([
+      { uuid: 'qe-1', queue: { name: 'Adult OPD', location: { name: 'OPD Room 1' } } } as QueueEntry,
+      { uuid: 'qe-2', queue: { name: 'Emergency', location: { name: 'Red Room' } } } as QueueEntry,
+      { uuid: 'qe-3', queue: { name: 'Adult OPD', location: { name: 'OPD Room 1' } } } as QueueEntry,
+    ]);
+
+    expect(label).toBe('Adult OPD (OPD Room 1), Emergency (Red Room)');
+  });
+});
+
+describe('endActiveQueueEntriesForPatient', () => {
+  beforeEach(() => {
+    mockedOpenmrsFetch.mockReset();
+  });
+
+  it('returns an empty array when the patient has no active queue entries', async () => {
+    mockedOpenmrsFetch.mockResolvedValueOnce({
+      ok: true,
+      data: { results: [] },
+    } as never);
+
+    const removed = await endActiveQueueEntriesForPatient('patient-1');
+
+    expect(removed).toEqual([]);
+    expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(1);
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(expect.stringContaining('patient=patient-1&isEnded=false'));
+  });
+
+  it('ends all non-ended active queue entries and skips already-ended results', async () => {
+    const activeEntry1 = {
+      uuid: 'qe-1',
+      startedAt: '2026-12-10T08:00:00.000Z',
+      endedAt: null,
+      queue: { uuid: 'q-1', name: 'Adult OPD', location: { name: 'OPD 1' } },
+    } as unknown as QueueEntry;
+    const activeEntry2 = {
+      uuid: 'qe-2',
+      startedAt: '2026-12-10T08:05:00.000Z',
+      endedAt: null,
+      queue: { uuid: 'q-2', name: 'Lab Queue', location: { name: 'Lab' } },
+    } as unknown as QueueEntry;
+    const endedEntry = {
+      uuid: 'qe-3',
+      startedAt: '2026-12-10T07:00:00.000Z',
+      endedAt: '2026-12-10T07:30:00.000Z',
+      queue: { uuid: 'q-3', name: 'Old Queue' },
+    } as unknown as QueueEntry;
+
+    mockedOpenmrsFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { results: [activeEntry1, endedEntry, activeEntry2] },
+      } as never)
+      .mockResolvedValue({ ok: true } as never);
+
+    const removed = await endActiveQueueEntriesForPatient('patient-1');
+
+    expect(removed).toEqual([activeEntry1, activeEntry2]);
+    expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(3);
+    expect(mockedOpenmrsFetch).toHaveBeenNthCalledWith(
+      2,
+      `${restBaseUrl}/queue-entry/qe-1`,
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ endedAt: expect.any(String) }),
+      }),
+    );
+    expect(mockedOpenmrsFetch).toHaveBeenNthCalledWith(
+      3,
+      `${restBaseUrl}/queue-entry/qe-2`,
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ endedAt: expect.any(String) }),
+      }),
+    );
+  });
+
+  it('ignores entries that were concurrently ended by another user', async () => {
+    const activeEntry = {
+      uuid: 'qe-1',
+      startedAt: '2026-12-10T08:00:00.000Z',
+      endedAt: null,
+      queue: { uuid: 'q-1', name: 'Adult OPD' },
+    } as unknown as QueueEntry;
+
+    mockedOpenmrsFetch
+      .mockResolvedValueOnce({ ok: true, data: { results: [activeEntry] } } as never)
+      .mockRejectedValueOnce({
+        responseBody: { error: { message: 'Cannot edit a queue entry that has already ended' } },
+      });
+
+    const removed = await endActiveQueueEntriesForPatient('patient-1');
+
+    expect(removed).toEqual([]);
+  });
+
+  it('rethrows unexpected errors so callers do not create duplicate queue entries', async () => {
+    const activeEntry = {
+      uuid: 'qe-1',
+      startedAt: '2026-12-10T08:00:00.000Z',
+      endedAt: null,
+      queue: { uuid: 'q-1', name: 'Adult OPD' },
+    } as unknown as QueueEntry;
+
+    mockedOpenmrsFetch
+      .mockResolvedValueOnce({ ok: true, data: { results: [activeEntry] } } as never)
+      .mockRejectedValueOnce(new Error('Network failure'));
+
+    await expect(endActiveQueueEntriesForPatient('patient-1')).rejects.toThrow('Network failure');
+  });
+
+  it('clamps endedAt to startedAt when startedAt is slightly ahead of local clock', async () => {
+    const futureStart = new Date(Date.now() + 60_000).toISOString();
+    const activeEntry = {
+      uuid: 'qe-1',
+      startedAt: futureStart,
+      endedAt: null,
+      queue: { uuid: 'q-1', name: 'Adult OPD' },
+    } as unknown as QueueEntry;
+
+    mockedOpenmrsFetch
+      .mockResolvedValueOnce({ ok: true, data: { results: [activeEntry] } } as never)
+      .mockResolvedValueOnce({ ok: true } as never);
+
+    await endActiveQueueEntriesForPatient('patient-1');
+
+    expect(mockedOpenmrsFetch).toHaveBeenNthCalledWith(
+      2,
+      `${restBaseUrl}/queue-entry/qe-1`,
+      expect.objectContaining({
+        method: 'POST',
+        body: { endedAt: futureStart },
       }),
     );
   });

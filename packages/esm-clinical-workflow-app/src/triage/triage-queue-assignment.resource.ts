@@ -1,11 +1,16 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import dayjs from 'dayjs';
 import useSWR from 'swr';
-import { openmrsFetch, restBaseUrl, useConfig, type Visit } from '@openmrs/esm-framework';
+import { openmrsFetch, restBaseUrl, useConfig, type FetchResponse, type Visit } from '@openmrs/esm-framework';
 import type { ClinicalWorkflowConfig } from '../config-schema';
+import { isAlreadyEndedQueueEntryError } from '../queue-room/queue-entries.resource';
+import { removePatientFromQueue } from '../patient-transfer/queue-entry-actions.resource';
+import type { QueueEntry } from '../types';
 
 const DUPLICATE_QUEUE_ENTRY_ERROR_CODE = '[queue.entry.duplicate.patient]';
 const TRIAGE_VISIT_UUID_REPRESENTATION = 'custom:(uuid)';
+const ACTIVE_QUEUE_ENTRY_REPRESENTATION =
+  'custom:(uuid,startedAt,endedAt,queue:(uuid,name,display,location:(uuid,name,display)))';
 
 type VisitAttributeLike = {
   uuid?: string;
@@ -151,6 +156,80 @@ export function getErrorMessage(error: unknown) {
     return undefined;
   }
   return (error as { message?: string }).message;
+}
+
+export function formatQueueLabel(queueName?: string | null, locationName?: string | null): string | null {
+  if (queueName && locationName) {
+    return queueName.toLowerCase().includes(locationName.toLowerCase()) ? queueName : `${queueName} (${locationName})`;
+  }
+  return queueName || locationName || null;
+}
+
+export function formatQueueEntryDisplay(entry: QueueEntry): string | null {
+  return formatQueueLabel(
+    entry?.queue?.name || entry?.queue?.display,
+    entry?.queue?.location?.name || entry?.queue?.location?.display,
+  );
+}
+
+export function formatQueueEntriesDisplay(entries: QueueEntry[]): string | null {
+  const labels = Array.from(
+    new Set(entries.map(formatQueueEntryDisplay).filter((label): label is string => Boolean(label))),
+  );
+  return labels.length ? labels.join(', ') : null;
+}
+
+function getActiveQueueEntriesUrl(patientUuid: string): string {
+  return `${restBaseUrl}/queue-entry?v=${encodeURIComponent(
+    ACTIVE_QUEUE_ENTRY_REPRESENTATION,
+  )}&patient=${patientUuid}&isEnded=false`;
+}
+
+export function useActivePatientQueueEntries(patientUuid?: string) {
+  const url = patientUuid ? getActiveQueueEntriesUrl(patientUuid) : null;
+  const { data, isLoading, mutate } = useSWR<FetchResponse<{ results: QueueEntry[] }>>(url, openmrsFetch);
+
+  useEffect(() => {
+    const handleQueueUpdate = () => mutate();
+    window.addEventListener('queue-entry-updated', handleQueueUpdate);
+    return () => window.removeEventListener('queue-entry-updated', handleQueueUpdate);
+  }, [mutate]);
+
+  const activeQueueEntries = data?.data?.results?.filter((entry) => !entry.endedAt) ?? [];
+
+  return {
+    activeQueueEntries,
+    activeQueueDisplay: formatQueueEntriesDisplay(activeQueueEntries),
+    isLoading: Boolean(url) && isLoading,
+  };
+}
+
+export async function endActiveQueueEntriesForPatient(patientUuid: string): Promise<QueueEntry[]> {
+  if (!patientUuid) {
+    return [];
+  }
+
+  const response = await openmrsFetch<{ results?: QueueEntry[] }>(getActiveQueueEntriesUrl(patientUuid));
+  const activeEntries = response.data?.results?.filter((entry) => Boolean(entry?.uuid) && !entry.endedAt) ?? [];
+  const removedEntries: QueueEntry[] = [];
+
+  for (const entry of activeEntries) {
+    const startedAtMs = entry.startedAt ? new Date(entry.startedAt).getTime() : NaN;
+    const endedAt = new Date(
+      Number.isFinite(startedAtMs) ? Math.max(Date.now(), startedAtMs) : Date.now(),
+    ).toISOString();
+
+    try {
+      await removePatientFromQueue(entry.uuid, endedAt);
+      removedEntries.push(entry);
+    } catch (error) {
+      if (!isAlreadyEndedQueueEntryError(error)) {
+        throw error;
+      }
+    }
+  }
+
+  return removedEntries;
 }
 
 export async function postQueueEntry(

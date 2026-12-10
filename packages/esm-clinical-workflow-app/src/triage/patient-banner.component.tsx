@@ -22,12 +22,8 @@ const PatientBanner: React.FC<PatientBannerProps> = ({ patientUuid, variantConfi
   const { isLoading: isPatientLoading, patient } = usePatient(patientUuid);
   const { displayQueue, isLoading: isLoadingAssignedQueue } = usePatientAssignedQueue(patientUuid, activeVisit);
 
-  const hasActiveVisit = Boolean(activeVisit);
-
   const handleLaunchTriageForm = () => {
-    if (!hasActiveVisit) {
-      handleStartVisitAndLaunchTriageForm(patientUuid, variantConfig.formUuid, variantConfig.name, variantConfig.id);
-    }
+    handleStartVisitAndLaunchTriageForm(patientUuid, variantConfig.formUuid, variantConfig.name, variantConfig.id);
   };
 
   if (isPatientLoading || isVisitLoading) {
@@ -38,12 +34,7 @@ const PatientBanner: React.FC<PatientBannerProps> = ({ patientUuid, variantConfi
     <div className={styles.patientBannerContainer}>
       <div className={styles.patientBannerHeader}>
         <UserHasAccess privilege={Permissions.AddTriageForm}>
-          <Button
-            kind="ghost"
-            renderIcon={Stethoscope}
-            onClick={handleLaunchTriageForm}
-            disabled={hasActiveVisit}
-            title={hasActiveVisit ? t('patientHasActiveVisit', 'Patient already has an active visit') : undefined}>
+          <Button kind="ghost" renderIcon={Stethoscope} onClick={handleLaunchTriageForm}>
             {t('triageForm', 'Triage form')}
           </Button>
         </UserHasAccess>
@@ -52,7 +43,7 @@ const PatientBanner: React.FC<PatientBannerProps> = ({ patientUuid, variantConfi
         </Button>
       </div>
 
-      {hasActiveVisit && (
+      {activeVisit && (
         <div className={styles.activeVisitAlertWrapper}>
           <InlineNotification
             kind="warning"
@@ -63,7 +54,7 @@ const PatientBanner: React.FC<PatientBannerProps> = ({ patientUuid, variantConfi
               <p>
                 {t(
                   'patientAlreadyHasActiveVisitTriageMessage',
-                  'This patient already has an active visit and cannot be triaged again. If you want to add the patient to a queue, go to the Service Queues page, select "Add patient to queue", search for the patient, and assign them to the designated queue.',
+                  'This patient already has an active visit. You can proceed with triaging; if the patient is already in a queue, assigning them to a new queue will remove them from their previous queue.',
                 )}
               </p>
               <div className={styles.queueInfoRow}>
