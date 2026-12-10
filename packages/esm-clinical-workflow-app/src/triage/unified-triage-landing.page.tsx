@@ -19,6 +19,8 @@ import { DEFAULT_PAGE_SIZE } from '../constants';
 import styles from './triage-dashboard.scss';
 import { Permissions } from '../permission/permissions.constants';
 import { findTriageDefinition, resolveTriageIdFromPathname } from './triage-config';
+import { useDefaultIdentifierConfig } from '../patient-registration/identifier-source.resource';
+import { MrnSequenceWarning } from '../patient-registration/mrn-sequence-warning.component';
 
 function subscribeSpaPathname(onChange: () => void) {
   window.addEventListener('single-spa:routing-event', onChange);
@@ -41,6 +43,7 @@ export default function UnifiedTriageDashboardPage() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [currentPage, setCurrentPage] = useState(1);
   const { handleStartVisitAndLaunchTriageForm } = useStartVisitAndLaunchTriageForm();
+  const { identifierConfig, mutate: mutateIdentifierConfig } = useDefaultIdentifierConfig();
 
   const triageId = useMemo(
     () => resolveTriageIdFromPathname(pathname, triageDefinitions),
@@ -80,12 +83,13 @@ export default function UnifiedTriageDashboardPage() {
     launchWorkspace('patient-registration-workspace', {
       workspaceTitle: t('newPatient', 'New Patient'),
       onPatientRegistered: (uuid: string) => {
+        mutateIdentifierConfig();
         if (variantConfig.formUuid && variantConfig.name) {
           handleStartVisitAndLaunchTriageForm(uuid, variantConfig.formUuid, variantConfig.name, variantConfig.id);
         }
       },
     });
-  }, [t, handleStartVisitAndLaunchTriageForm, variantConfig]);
+  }, [t, handleStartVisitAndLaunchTriageForm, mutateIdentifierConfig, variantConfig]);
 
   if (!triageId || !variantConfig || !variantConfig.formUuid) {
     return (
@@ -116,6 +120,10 @@ export default function UnifiedTriageDashboardPage() {
   return (
     <div className={styles.triageDashboardContainer}>
       <PageHeader className={styles.pageHeader} title={variantConfig.displayName} illustration={<TriagePictogram />} />
+
+      <UserHasAccess privilege={Permissions.TriageRegisterNewPatient}>
+        <MrnSequenceWarning identifierConfig={identifierConfig} className={styles.sequenceWarning} />
+      </UserHasAccess>
 
       <div className={styles.headerActions}>
         <ExtensionSlot

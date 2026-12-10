@@ -119,3 +119,8 @@
   padding-left: layout.$spacing-05;
   padding-right: layout.$spacing-05;
 }
+
+.sequenceWarning {
+  margin: layout.$spacing-04 layout.$spacing-05 0;
+  max-width: none;
+}
