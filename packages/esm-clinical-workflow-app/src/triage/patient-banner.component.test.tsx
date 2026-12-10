@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { usePatient, useVisit } from '@openmrs/esm-framework';
 import PatientBanner from './patient-banner.component';
@@ -127,7 +127,8 @@ describe('PatientBanner', () => {
       });
     });
 
-    it('disables the triage form button and does not launch triage form on click', async () => {
+    it('keeps the triage form button enabled and launches triage form on click', async () => {
+      const user = userEvent.setup();
       render(
         <PatientBanner
           patientUuid="patient-uuid-1"
@@ -137,10 +138,15 @@ describe('PatientBanner', () => {
       );
 
       const triageButton = screen.getByRole('button', { name: /triage form/i });
-      expect(triageButton).toBeDisabled();
+      expect(triageButton).toBeEnabled();
 
-      fireEvent.click(triageButton);
-      expect(handleStartVisitAndLaunchTriageForm).not.toHaveBeenCalled();
+      await user.click(triageButton);
+      expect(handleStartVisitAndLaunchTriageForm).toHaveBeenCalledWith(
+        'patient-uuid-1',
+        'form-uuid-123',
+        'Adult Triage Form',
+        'adult',
+      );
     });
 
     it('displays the active visit alert message and currently assigned queue', () => {
@@ -154,7 +160,7 @@ describe('PatientBanner', () => {
 
       expect(screen.getByText('Patient already has an active visit')).toBeInTheDocument();
       expect(
-        screen.getByText(/this patient already has an active visit and cannot be triaged again/i),
+        screen.getByText(/this patient already has an active visit\. you can proceed with triaging/i),
       ).toBeInTheDocument();
       expect(screen.getByText(/emergency triage \(emergency\)/i)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /go to service queues/i })).not.toBeInTheDocument();

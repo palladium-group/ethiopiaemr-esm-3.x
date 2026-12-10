@@ -45,11 +45,11 @@ import {
   useQueues,
 } from '../queue-entries.resource';
 import {
-  getErrorMessage,
-  isDuplicateQueueEntryError,
-  postQueueEntry,
-  setAssignedQueueVisitAttribute,
-} from '../../triage/triage-queue-assignment.resource';
+  ActiveQueueWarning,
+  assignPatientToQueue,
+  getQueueAssignmentSubmitLabel,
+} from '../../triage/queue-assignment-shared';
+import { useActivePatientQueueEntries } from '../../triage/triage-queue-assignment.resource';
 import styles from './create-queue-entry.scss';
 
 type ServiceQueuesConfig = {
@@ -105,6 +105,12 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
 
   const { patient, isLoading: isLoadingPatient } = usePatient(selectedPatientUuid);
   const { activeVisit, isLoading: isLoadingVisit, error: visitError } = useVisit(selectedPatientUuid);
+  const {
+    activeQueueEntries,
+    activeQueueDisplay,
+    isLoading: isLoadingActiveQueue,
+  } = useActivePatientQueueEntries(selectedPatientUuid || activeVisit?.patient?.uuid);
+  const hasActiveQueueEntry = activeQueueEntries.length > 0;
 
   const [showContactDetails, setShowContactDetails] = useState(false);
   const handleToggleContactDetails = useCallback(() => {
@@ -240,41 +246,22 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
     }
 
     setIsSubmitting(true);
-    const sortWeight = isEmergencyPrioritySelected ? 1 : 0;
-
     try {
-      await postQueueEntry(
-        activeVisit.uuid,
-        queueService,
+      const assigned = await assignPatientToQueue({
+        activeVisit,
         patientUuid,
+        queueLocation,
+        queueService,
         priority,
         statusUuid,
-        sortWeight,
-        queueLocation,
-        serviceQueuesConfig.visitQueueNumberAttributeUuid,
-      );
-      await setAssignedQueueVisitAttribute(activeVisit, assignedQueueVisitAttributeTypeUuid, queueLocation);
-      mutateQueueEntries();
-      showSnackbar({
-        kind: 'success',
-        isLowContrast: true,
-        title: t('addedPatientToQueue', 'Added patient to queue'),
-        subtitle: t('queueEntryAddedSuccessfully', 'Queue entry added successfully'),
+        sortWeight: isEmergencyPrioritySelected ? 1 : 0,
+        visitQueueNumberAttributeUuid: serviceQueuesConfig.visitQueueNumberAttributeUuid,
+        assignedQueueVisitAttributeTypeUuid,
+        mutateQueueEntries,
+        t,
       });
-      closeWorkspace({ closeWindow: true, discardUnsavedChanges: true });
-    } catch (error) {
-      if (isDuplicateQueueEntryError(error)) {
-        showSnackbar({
-          title: t('patientAlreadyInQueue', 'Patient already in queue'),
-          kind: 'warning',
-          subtitle: t('duplicateQueueEntry', 'This patient is already in the selected queue.'),
-        });
-      } else {
-        showSnackbar({
-          title: t('queueEntryError', 'Error adding patient to the queue'),
-          kind: 'error',
-          subtitle: getErrorMessage(error),
-        });
+      if (assigned) {
+        closeWorkspace({ closeWindow: true, discardUnsavedChanges: true });
       }
     } finally {
       setIsSubmitting(false);
@@ -341,6 +328,8 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
           <Form className={styles.form} onSubmit={handleSubmit}>
             <div className={styles.container}>
               <Stack gap={5}>
+                {hasActiveQueueEntry && <ActiveQueueWarning activeQueueDisplay={activeQueueDisplay} />}
+
                 {/* 1. Priority Selection first */}
                 <FormGroup legendText={t('priority', 'Priority')}>
                   {isLoadingQueuePriorities ? (
@@ -489,12 +478,10 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
               </Button>
               <Button
                 className={styles.button}
-                disabled={isSubmitting || !queueLocation || !queueService || !priority}
+                disabled={isSubmitting || isLoadingActiveQueue || !queueLocation || !queueService || !priority}
                 kind="primary"
                 type="submit">
-                {isSubmitting
-                  ? t('addingPatientToQueue', 'Adding patient to queue') + '...'
-                  : t('addPatientToQueue', 'Add patient to queue')}
+                {getQueueAssignmentSubmitLabel(t, isSubmitting, hasActiveQueueEntry)}
               </Button>
             </ButtonSet>
           </Form>
