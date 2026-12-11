@@ -56,6 +56,30 @@ describe('selectAutoGenerationOption', () => {
   it('ignores options with automaticGenerationEnabled set to false', () => {
     expect(selectAutoGenerationOption([options[0]], 'type-mrn', 'loc-1')).toBeUndefined();
   });
+
+  it('returns undefined when two facilities exist without matching facility or global option', () => {
+    const twoFacilityOptions: AutoGenerationOption[] = [
+      {
+        uuid: 'opt-facility-a',
+        identifierType: { uuid: 'type-mrn' },
+        source: { uuid: 'src-facility-a' },
+        location: { uuid: 'facility-a' },
+        automaticGenerationEnabled: true,
+      },
+      {
+        uuid: 'opt-facility-c',
+        identifierType: { uuid: 'type-mrn' },
+        source: { uuid: 'src-facility-c' },
+        location: { uuid: 'facility-c' },
+        automaticGenerationEnabled: true,
+      },
+    ];
+
+    expect(selectAutoGenerationOption(twoFacilityOptions, 'type-mrn', 'facility-b')).toBeUndefined();
+    expect(selectAutoGenerationOption(twoFacilityOptions, 'type-mrn', 'facility-a')?.source?.uuid).toBe(
+      'src-facility-a',
+    );
+  });
 });
 
 describe('isSequentialSourceUninitialized', () => {
@@ -205,5 +229,86 @@ describe('resolveDefaultIdentifierConfig', () => {
     expect(resolved.identifierSourceUuid).toBe('override-src');
     expect(resolved.isSequenceUninitialized).toBe(false);
     expect(resolved.sourceDetails?.firstIdentifierBase).toBe('200000');
+  });
+
+  it('does not fall back to another facility when current facility has no option and no global option exists', async () => {
+    mockedOpenmrsFetch.mockResolvedValue({
+      data: {
+        results: [
+          {
+            uuid: 'opt-facility-a',
+            identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
+            source: { uuid: 'src-facility-a' },
+            location: { uuid: 'facility-a' },
+            automaticGenerationEnabled: true,
+          },
+        ],
+      },
+    });
+
+    const resolved = await resolveDefaultIdentifierConfig({
+      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      locationUuid: 'facility-b',
+    });
+
+    expect(resolved.identifierSourceUuid).toBe('');
+    expect(resolved.isMissingAutoGenerationOption).toBe(true);
+  });
+
+  it('rejects when source details lookup fails and allowUnverifiedFallback is false', async () => {
+    mockedOpenmrsFetch.mockImplementation((url: string) => {
+      if (url.includes('/idgen/autogenerationoption')) {
+        return Promise.resolve({
+          data: {
+            results: [
+              {
+                uuid: 'opt-1',
+                identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
+                source: { uuid: 'dynamic-source-1' },
+                location: null,
+                automaticGenerationEnabled: true,
+              },
+            ],
+          },
+        });
+      }
+      return Promise.reject(new Error('Network error'));
+    });
+
+    await expect(
+      resolveDefaultIdentifierConfig({
+        defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      }),
+    ).rejects.toThrow('Network error');
+  });
+
+  it('allows unverified fallback when allowUnverifiedFallback is true', async () => {
+    mockedOpenmrsFetch.mockImplementation((url: string) => {
+      if (url.includes('/idgen/autogenerationoption')) {
+        return Promise.resolve({
+          data: {
+            results: [
+              {
+                uuid: 'opt-1',
+                identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
+                source: { uuid: 'dynamic-source-1' },
+                location: null,
+                automaticGenerationEnabled: true,
+              },
+            ],
+          },
+        });
+      }
+      return Promise.reject(new Error('Network error'));
+    });
+
+    const resolved = await resolveDefaultIdentifierConfig({
+      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      allowUnverifiedFallback: true,
+    });
+
+    expect(resolved.identifierSourceUuid).toBe('dynamic-source-1');
+    expect(resolved.sourceDetails).toBeNull();
+    expect(resolved.isSequenceUninitialized).toBe(false);
   });
 });

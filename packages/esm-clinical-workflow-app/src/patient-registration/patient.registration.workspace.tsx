@@ -172,6 +172,7 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
   const {
     identifierSourceUuid,
     defaultIdentifierTypeUuid,
+    blockRegistrationOnUnverifiedMrnSequence,
     disabilityStatusAttributeTypeUuid,
     healthIdLookupUrl,
     healthIdIdentifierTypeUuid,
@@ -183,8 +184,20 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
     allergySeverityConceptUuids,
   } = useConfig<ClinicalWorkflowConfig>();
   const canSaveMrn = !!mrnIdentifierTypeUuid?.trim();
+  const shouldBlockUnverified = blockRegistrationOnUnverifiedMrnSequence !== false;
   const { sessionLocation } = useSession();
-  const { identifierConfig, mutate: mutateIdentifierConfig } = useDefaultIdentifierConfig();
+  const {
+    identifierConfig,
+    isValidating: isValidatingIdentifierConfig,
+    error: identifierConfigError,
+    mutate: mutateIdentifierConfig,
+  } = useDefaultIdentifierConfig();
+  const [verificationErrorOverride, setVerificationErrorOverride] = useState<unknown>(null);
+  const activeVerificationError = identifierConfigError ?? verificationErrorOverride;
+  const handleRetryIdentifierVerification = () => {
+    setVerificationErrorOverride(null);
+    mutateIdentifierConfig();
+  };
   const patientRegistrationSchema = useMemo(() => createPatientRegistrationSchema(mrnNumberLength), [mrnNumberLength]);
 
   const [healthIdInput, setHealthIdInput] = useState('');
@@ -576,21 +589,34 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
       }
     }
 
-    let resolvedConfig: ResolvedIdentifierConfig | null = null;
+    let resolvedConfig: ResolvedIdentifierConfig;
     try {
       resolvedConfig = await resolveDefaultIdentifierConfig({
         defaultIdentifierTypeUuidOverride: defaultIdentifierTypeUuid,
         identifierSourceUuidOverride: identifierSourceUuid,
         locationUuid: sessionLocation?.uuid,
+        allowUnverifiedFallback: !shouldBlockUnverified,
       });
+      setVerificationErrorOverride(null);
     } catch (resolveError) {
       console.error('[Patient Registration] Failed to resolve identifier config:', resolveError);
+      setVerificationErrorOverride(resolveError);
+      showSnackbar({
+        title: t('mrnVerificationFailedTitle', 'Could not verify MRN sequence state'),
+        subtitle: t(
+          'mrnVerificationFailedSubtitle',
+          'MRN generation is blocked until sequence verification succeeds. Click Retry and try again.',
+        ),
+        kind: 'error',
+        isLowContrast: true,
+      });
+      return;
     }
 
-    if (!resolvedConfig?.identifierSourceUuid || !resolvedConfig.identifierTypeUuid) {
+    if (!resolvedConfig.identifierSourceUuid || !resolvedConfig.identifierTypeUuid) {
       showSnackbar({
         title: t('identifierGenerationFailed', 'Identifier Generation Failed'),
-        subtitle: resolvedConfig?.isMissingAutoGenerationOption
+        subtitle: resolvedConfig.isMissingAutoGenerationOption
           ? t(
               'mrnAutoGenMissingSubtitle',
               'No active Auto-Generation Option is linked for MRN. Ask an administrator to configure one in Legacy Admin (Manage Auto Generation Options) before registering patients.',
@@ -633,7 +659,12 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
     <>
       <form className={styles.form} onSubmit={handleSubmit(onSubmit)} noValidate>
         <div className={styles.formContainer}>
-          <MrnSequenceWarning identifierConfig={identifierConfig} />
+          <MrnSequenceWarning
+            identifierConfig={identifierConfig}
+            error={activeVerificationError}
+            isValidating={isValidatingIdentifierConfig}
+            onRetry={handleRetryIdentifierVerification}
+          />
           <div className={styles.healthIdSection}>
             <div className={styles.healthIdRow}>
               <Search
@@ -1148,7 +1179,12 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
           </Button>
           <Button
             className={styles.button}
-            disabled={isSubmitting || isConfirmSubmitting || !isDirty}
+            disabled={
+              isSubmitting ||
+              isConfirmSubmitting ||
+              !isDirty ||
+              (shouldBlockUnverified && Boolean(activeVerificationError))
+            }
             kind="primary"
             type="submit">
             {isSubmitting || isConfirmSubmitting ? (

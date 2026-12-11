@@ -203,6 +203,12 @@ export const configSchema = {
     _description: 'OpenMRS ID',
     _default: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
   },
+  blockRegistrationOnUnverifiedMrnSequence: {
+    _type: Type.Boolean,
+    _description:
+      'When true, patient registration is blocked if the MRN identifier source sequence state cannot be verified, preventing accidental initialization from default 195000.',
+    _default: true,
+  },
   medicoLegalCasesAttributeTypeUuid: {
     _type: Type.String,
     _description: 'Patient attribute type UUID for Medico Legal Cases',
@@ -521,6 +527,7 @@ export type ClinicalWorkflowConfig = {
   visitTypeUuid: string;
   identifierSourceUuid: string;
   defaultIdentifierTypeUuid: string;
+  blockRegistrationOnUnverifiedMrnSequence: boolean;
   medicoLegalCasesAttributeTypeUuid: string;
   disabilityStatusAttributeTypeUuid: string;
   healthIdLookupUrl: string;

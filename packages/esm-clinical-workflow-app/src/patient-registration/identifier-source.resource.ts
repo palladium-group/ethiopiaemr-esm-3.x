@@ -29,7 +29,7 @@ export interface ResolvedIdentifierConfig {
 
 /**
  * Selects the active auto-generation option for an identifier type,
- * preferring `locationUuid` over global (`location == null`) over first match.
+ * matching only `locationUuid` or a global (`location == null`) option.
  */
 export function selectAutoGenerationOption(
   options: AutoGenerationOption[],
@@ -45,8 +45,7 @@ export function selectAutoGenerationOption(
 
   return (
     (locationUuid ? candidates.find((option) => option.location?.uuid === locationUuid) : undefined) ??
-    candidates.find((option) => !option.location?.uuid) ??
-    candidates[0]
+    candidates.find((option) => !option.location?.uuid)
   );
 }
 
@@ -62,57 +61,44 @@ export function isSequentialSourceUninitialized(source?: IdentifierSourceDetails
   );
 }
 
-export async function fetchActiveIdentifierSourceUuid(
-  identifierTypeUuid: string,
-  locationUuid?: string,
-): Promise<{ sourceUuid: string; missingOption: boolean }> {
-  if (!identifierTypeUuid) {
-    return { sourceUuid: '', missingOption: true };
-  }
-
-  const optionsRes = await openmrsFetch<{ results?: AutoGenerationOption[] }>(
-    `${restBaseUrl}/idgen/autogenerationoption?v=full`,
-  );
-  const selectedOption = selectAutoGenerationOption(optionsRes?.data?.results ?? [], identifierTypeUuid, locationUuid);
-  const sourceUuid = selectedOption?.source?.uuid ?? '';
-  return { sourceUuid, missingOption: !sourceUuid };
-}
-
-export async function fetchIdentifierSourceDetails(sourceUuid: string): Promise<IdentifierSourceDetails | null> {
-  if (!sourceUuid?.trim()) {
-    return null;
-  }
-
-  try {
-    const response = await openmrsFetch<IdentifierSourceDetails>(
-      `${restBaseUrl}/idgen/identifiersource/${encodeURIComponent(sourceUuid.trim())}?v=full`,
-    );
-    return response?.data ?? null;
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('[Identifier Config] Failed to fetch identifier source details:', error);
-    return null;
-  }
-}
-
 export async function resolveDefaultIdentifierConfig(params: {
   defaultIdentifierTypeUuidOverride?: string;
   identifierSourceUuidOverride?: string;
   locationUuid?: string;
+  allowUnverifiedFallback?: boolean;
 }): Promise<ResolvedIdentifierConfig> {
   const identifierTypeUuid = params.defaultIdentifierTypeUuidOverride?.trim() ?? '';
-  const trimmedSourceOverride = params.identifierSourceUuidOverride?.trim() ?? '';
-
-  let identifierSourceUuid = trimmedSourceOverride;
+  let identifierSourceUuid = params.identifierSourceUuidOverride?.trim() ?? '';
   let isMissingAutoGenerationOption = false;
 
   if (!identifierSourceUuid) {
-    const resolved = await fetchActiveIdentifierSourceUuid(identifierTypeUuid, params.locationUuid);
-    identifierSourceUuid = resolved.sourceUuid;
-    isMissingAutoGenerationOption = resolved.missingOption;
+    if (identifierTypeUuid) {
+      const optionsRes = await openmrsFetch<{ results?: AutoGenerationOption[] }>(
+        `${restBaseUrl}/idgen/autogenerationoption?v=full`,
+      );
+      identifierSourceUuid =
+        selectAutoGenerationOption(optionsRes?.data?.results ?? [], identifierTypeUuid, params.locationUuid)?.source
+          ?.uuid ?? '';
+    }
+    isMissingAutoGenerationOption = !identifierSourceUuid;
   }
 
-  const sourceDetails = identifierSourceUuid ? await fetchIdentifierSourceDetails(identifierSourceUuid) : null;
+  let sourceDetails: IdentifierSourceDetails | null = null;
+  if (identifierSourceUuid) {
+    try {
+      const response = await openmrsFetch<IdentifierSourceDetails>(
+        `${restBaseUrl}/idgen/identifiersource/${encodeURIComponent(identifierSourceUuid)}?v=full`,
+      );
+      if (!response?.data) {
+        throw new Error('Identifier source details response was empty');
+      }
+      sourceDetails = response.data;
+    } catch (error) {
+      if (!params.allowUnverifiedFallback) {
+        throw error;
+      }
+    }
+  }
 
   return {
     identifierTypeUuid: identifierTypeUuid || sourceDetails?.identifierType?.uuid || '',
@@ -127,7 +113,7 @@ export function useDefaultIdentifierConfig() {
   const { identifierSourceUuid, defaultIdentifierTypeUuid } = useConfig<ClinicalWorkflowConfig>();
   const locationUuid = useSession()?.sessionLocation?.uuid;
 
-  const { data, error, isLoading, mutate } = useSWR<ResolvedIdentifierConfig>(
+  const { data, error, isLoading, isValidating, mutate } = useSWR<ResolvedIdentifierConfig>(
     [
       'clinical-workflow-default-identifier-config',
       defaultIdentifierTypeUuid ?? '',
@@ -145,6 +131,7 @@ export function useDefaultIdentifierConfig() {
   return {
     identifierConfig: data,
     isLoading,
+    isValidating,
     error,
     mutate,
   };

@@ -43,7 +43,12 @@ export default function UnifiedTriageDashboardPage() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [currentPage, setCurrentPage] = useState(1);
   const { handleStartVisitAndLaunchTriageForm } = useStartVisitAndLaunchTriageForm();
-  const { identifierConfig, mutate: mutateIdentifierConfig } = useDefaultIdentifierConfig();
+  const {
+    identifierConfig,
+    isValidating: isValidatingIdentifierConfig,
+    error: identifierConfigError,
+    mutate: mutateIdentifierConfig,
+  } = useDefaultIdentifierConfig();
 
   const triageId = useMemo(
     () => resolveTriageIdFromPathname(pathname, triageDefinitions),
@@ -122,7 +127,13 @@ export default function UnifiedTriageDashboardPage() {
       <PageHeader className={styles.pageHeader} title={variantConfig.displayName} illustration={<TriagePictogram />} />
 
       <UserHasAccess privilege={Permissions.TriageRegisterNewPatient}>
-        <MrnSequenceWarning identifierConfig={identifierConfig} className={styles.sequenceWarning} />
+        <MrnSequenceWarning
+          identifierConfig={identifierConfig}
+          error={identifierConfigError}
+          isValidating={isValidatingIdentifierConfig}
+          onRetry={() => mutateIdentifierConfig()}
+          className={styles.sequenceWarning}
+        />
       </UserHasAccess>
 
       <div className={styles.headerActions}>
