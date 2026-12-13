@@ -43,7 +43,7 @@ const row = (overrides: Partial<PictWorklistRow>): PictWorklistRow => ({
 describe('PictDashboard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (useConfig as jest.Mock).mockReturnValue({ pict });
+    (useConfig as jest.Mock).mockReturnValue({ pict, visitTypeUuid: 'outpatient-visit-type' });
     (useSession as jest.Mock).mockReturnValue({ sessionLocation: { uuid: 'loc-1' } });
   });
 
@@ -106,6 +106,7 @@ describe('PictDashboard', () => {
       pict,
       encounterUuid: undefined,
       sessionLocationUuid: 'loc-1',
+      visitTypeUuid: 'outpatient-visit-type',
     });
 
     await user.click(screen.getByRole('button', { name: /edit pict form/i }));

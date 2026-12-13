@@ -393,6 +393,10 @@
   ],
   "modals": [
     {
+      "name": "pict-start-visit-modal",
+      "component": "pictStartVisitModal"
+    },
+    {
       "name": "confirm-discharge-dialog",
       "component": "confirmDischargeDialog"
     },

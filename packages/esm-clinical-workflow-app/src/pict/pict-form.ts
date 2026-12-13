@@ -5,12 +5,14 @@ import {
   formatDate,
   openmrsFetch,
   restBaseUrl,
+  showModal,
   showSnackbar,
   translateFrom,
+  type Visit,
 } from '@openmrs/esm-framework';
 import type { PictConfig } from '../config-schema';
 import { moduleName } from '../constants';
-import { getCurrentVisitForPatient } from '../triage/triage.resource';
+import { createVisitForPatient, getCurrentVisitForPatient, invalidateVisitCache } from '../triage/triage.resource';
 import { launchClinicalWorkflowFormWorkspace } from '../triage/useStartVisitAndLaunchTriageForm';
 import { mutatePictWorklist } from './pict.resource';
 
@@ -28,6 +30,12 @@ const codedValueUuid = (value: unknown): string | undefined =>
 
 const findObs = (encounter: Pick<Encounter, 'obs'> | undefined, conceptUuid: string) =>
   encounterObs(encounter).find((obs) => obs.concept?.uuid === conceptUuid);
+
+/** True when a saved PICT encounter records a final HIV result (positive, negative or inconclusive). */
+export function hasFinalResult(encounter: Pick<Encounter, 'obs'> | undefined, pict: PictConfig): boolean {
+  const result = codedValueUuid(findObs(encounter, pict.finalResultConceptUuid)?.value);
+  return [pict.positiveConceptUuid, pict.negativeConceptUuid, pict.inconclusiveConceptUuid].includes(result);
+}
 
 /** The retest date of a saved PICT encounter whose final result is inconclusive; otherwise undefined. */
 export function getInconclusiveRetestDate(
@@ -60,22 +68,48 @@ interface AppointmentSummary {
   service?: { uuid?: string };
 }
 
-async function findUpcomingRetestAppointment(patientUuid: string, pict: PictConfig) {
+/** How far back to look for retest appointments the patient missed or came late for. */
+const OPEN_RETEST_LOOKBACK_MONTHS = 6;
+
+/** The patient's PICT Retest appointments that are still open (Scheduled or CheckedIn). */
+async function findOpenRetestAppointments(patientUuid: string, pict: PictConfig): Promise<Array<AppointmentSummary>> {
   const { data } = await openmrsFetch<Array<AppointmentSummary>>(`${restBaseUrl}/appointments/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: { patientUuid, startDate: dayjs().startOf('day').toISOString() },
+    body: {
+      patientUuid,
+      startDate: dayjs().subtract(OPEN_RETEST_LOOKBACK_MONTHS, 'month').startOf('day').toISOString(),
+    },
   });
-  return (Array.isArray(data) ? data : []).find(
+  return (Array.isArray(data) ? data : []).filter(
     (appointment) =>
       appointment.service?.uuid === pict.retestAppointmentServiceUuid &&
       (appointment.status === 'Scheduled' || appointment.status === 'CheckedIn'),
   );
 }
 
+/** Marks appointments as Completed; returns how many could not be updated. */
+async function completeAppointments(appointments: Array<AppointmentSummary>): Promise<number> {
+  const onDate = dayjs().format('YYYY-MM-DDTHH:mm:ss.SSSZZ');
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Addis_Ababa';
+  const results = await Promise.allSettled(
+    appointments.map((appointment) =>
+      openmrsFetch(`${restBaseUrl}/appointments/${appointment.uuid}/status-change`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: { toStatus: 'Completed', onDate, timeZone },
+      }),
+    ),
+  );
+  return results.filter((result) => result.status === 'rejected').length;
+}
+
 /**
- * After the PICT form is saved: books the "PICT Retest" appointment for an inconclusive result
- * (unless one is already booked) and refreshes the PICT worklist.
+ * After the PICT form is saved:
+ * - when a result is recorded, marks the patient's open PICT Retest appointments due today or earlier
+ *   as Completed (the retest has been done, even if the patient came late);
+ * - for an inconclusive result, books the next PICT Retest appointment unless a later one is already booked;
+ * - refreshes the PICT worklist.
  */
 export async function handlePictEncounterSaved({
   encounter,
@@ -89,12 +123,37 @@ export async function handlePictEncounterSaved({
   locationUuid?: string;
 }): Promise<void> {
   try {
-    const retestDate = getInconclusiveRetestDate(encounter, pict);
-    if (!retestDate || !pict.retestAppointmentServiceUuid) {
+    if (!pict.retestAppointmentServiceUuid || !hasFinalResult(encounter, pict)) {
       return;
     }
 
-    const existing = await findUpcomingRetestAppointment(patientUuid, pict);
+    const openAppointments = await findOpenRetestAppointments(patientUuid, pict);
+    const endOfToday = dayjs().endOf('day');
+    const isLater = (appointment: AppointmentSummary) =>
+      Boolean(appointment.startDateTime) && dayjs(appointment.startDateTime).isAfter(endOfToday);
+
+    const failedToComplete = await completeAppointments(
+      openAppointments.filter((appointment) => !isLater(appointment)),
+    );
+    if (failedToComplete > 0) {
+      showSnackbar({
+        kind: 'warning',
+        isLowContrast: true,
+        title: translateFrom(moduleName, 'pictRetestCompleteFailed', 'Retest appointment not closed'),
+        subtitle: translateFrom(
+          moduleName,
+          'pictRetestCompleteFailedDetail',
+          "Mark the patient's PICT retest appointment as completed from the Appointments page.",
+        ),
+      });
+    }
+
+    const retestDate = getInconclusiveRetestDate(encounter, pict);
+    if (!retestDate) {
+      return;
+    }
+
+    const existing = openAppointments.find(isLater);
     if (existing) {
       showSnackbar({
         kind: 'info',
@@ -150,19 +209,41 @@ export async function handlePictEncounterSaved({
   }
 }
 
+type FhirPatientLike = { name?: Array<{ text?: string; given?: Array<string>; family?: string }> };
+
+const patientDisplayName = (patient: FhirPatientLike | undefined): string => {
+  const name = patient?.name?.[0];
+  return name?.text || [...(name?.given ?? []), name?.family].filter(Boolean).join(' ');
+};
+
+/** Starts a visit the same way triage does (configured visit type, at the user's location) and returns it. */
+async function startVisit(patientUuid: string, visitTypeUuid: string, locationUuid: string): Promise<Visit> {
+  await createVisitForPatient(patientUuid, visitTypeUuid, locationUuid);
+  invalidateVisitCache(patientUuid);
+  const visit = await getCurrentVisitForPatient(patientUuid);
+  if (!visit) {
+    throw new Error(translateFrom(moduleName, 'pictNewVisitNotFound', 'The new visit could not be found.'));
+  }
+  return visit;
+}
+
 /**
  * Opens the PICT form for a patient from the PICT page. Pass `encounterUuid` to edit today's PICT encounter.
+ * When the patient has no active visit (e.g. a retest patient who skipped triage), asks to start one first.
  */
 export async function launchPictForm({
   patientUuid,
   pict,
   encounterUuid,
   sessionLocationUuid,
+  visitTypeUuid,
 }: {
   patientUuid: string;
   pict: PictConfig;
   encounterUuid?: string;
   sessionLocationUuid?: string;
+  /** Visit type for a visit started here; the same one triage uses. */
+  visitTypeUuid?: string;
 }): Promise<void> {
   try {
     const [patient, visit] = await Promise.all([
@@ -170,7 +251,24 @@ export async function launchPictForm({
       getCurrentVisitForPatient(patientUuid),
     ]);
 
-    if (!visit) {
+    const openForm = (activeVisit: Visit) =>
+      launchClinicalWorkflowFormWorkspace({
+        patient,
+        patientUuid,
+        visit: activeVisit,
+        formUuid: pict.formUuid,
+        formName: pict.formName,
+        encounterUuid,
+        handlePostResponse: (encounter) =>
+          handlePictEncounterSaved({ encounter, patientUuid, pict, locationUuid: sessionLocationUuid }),
+      });
+
+    if (visit) {
+      openForm(visit);
+      return;
+    }
+
+    if (!visitTypeUuid || !sessionLocationUuid) {
       showSnackbar({
         kind: 'warning',
         title: translateFrom(moduleName, 'pictNoActiveVisit', 'No active visit'),
@@ -183,15 +281,14 @@ export async function launchPictForm({
       return;
     }
 
-    launchClinicalWorkflowFormWorkspace({
-      patient,
-      patientUuid,
-      visit,
-      formUuid: pict.formUuid,
-      formName: pict.formName,
-      encounterUuid,
-      handlePostResponse: (encounter) =>
-        handlePictEncounterSaved({ encounter, patientUuid, pict, locationUuid: sessionLocationUuid }),
+    const dispose = showModal('pict-start-visit-modal', {
+      patientName: patientDisplayName(patient as FhirPatientLike),
+      closeModal: () => dispose(),
+      onStartVisit: async () => {
+        const newVisit = await startVisit(patientUuid, visitTypeUuid, sessionLocationUuid);
+        dispose();
+        openForm(newVisit);
+      },
     });
   } catch (error) {
     showSnackbar({

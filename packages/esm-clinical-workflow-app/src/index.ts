@@ -137,6 +137,8 @@ export const pictDashboardLink = getSyncLifecycle(
   options,
 );
 
+export const pictStartVisitModal = getAsyncLifecycle(() => import('./pict/pict-start-visit.modal'), options);
+
 export const pictSummaryCard = getAsyncLifecycle(() => import('./pict/pict-summary-card.component'), options);
 
 export const pictDashboard = getAsyncLifecycle(() => import('./pict/pict-dashboard.component'), options);

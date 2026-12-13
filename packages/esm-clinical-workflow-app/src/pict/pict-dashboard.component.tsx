@@ -50,7 +50,7 @@ function genderLabel(t: TFunction, gender?: string): string {
 
 const PictDashboard: React.FC = () => {
   const { t } = useTranslation();
-  const { pict } = useConfig<ClinicalWorkflowConfig>();
+  const { pict, visitTypeUuid } = useConfig<ClinicalWorkflowConfig>();
   const { sessionLocation } = useSession();
   const layout = useLayoutType();
   const size = isDesktop(layout) ? 'sm' : 'lg';
@@ -110,6 +110,7 @@ const PictDashboard: React.FC = () => {
             pict,
             encounterUuid: row.pictEncounterUuid,
             sessionLocationUuid: sessionLocation?.uuid,
+            visitTypeUuid,
           })
         }>
         {row.pictEncounterUuid ? t('pictEditForm', 'Edit PICT form') : t('pictFillForm', 'Fill PICT form')}
