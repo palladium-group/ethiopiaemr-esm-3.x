@@ -128,6 +128,19 @@ export const patientScoreboardLink = getSyncLifecycle(
 
 export const patientScoreboard = getSyncLifecycle(PatientScoreboard, options);
 
+export const pictDashboardLink = getSyncLifecycle(
+  createDashboardLink({
+    path: 'pict',
+    title: 'PICT Corner',
+    basePath: spaBasePath,
+  }),
+  options,
+);
+
+export const pictSummaryCard = getAsyncLifecycle(() => import('./pict/pict-summary-card.component'), options);
+
+export const pictDashboard = getAsyncLifecycle(() => import('./pict/pict-dashboard.component'), options);
+
 export const orderBasketActionButton = getSyncLifecycle(orderBasketActionButtonExtension, options);
 
 export const orderBasketDiagnosisBanner = getSyncLifecycle(orderBasketDiagnosisBannerExtension, options);

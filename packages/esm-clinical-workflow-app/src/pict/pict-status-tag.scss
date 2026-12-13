@@ -1,0 +1,15 @@
+@use '@carbon/layout';
+@use '@carbon/colors';
+
+.statusCell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: layout.$spacing-03;
+}
+
+.statusDetail {
+  font-size: 0.75rem;
+  color: colors.$gray-70;
+  white-space: nowrap;
+}

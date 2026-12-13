@@ -54,6 +54,25 @@
       "offline": false
     },
     {
+      "name": "pict-dashboard-link",
+      "component": "pictDashboardLink",
+      "slot": "homepage-dashboard-slot",
+      "order": 6,
+      "meta": {
+        "name": "pict",
+        "title": "PICT Corner",
+        "path": "pict",
+        "slot": "pict-dashboard-slot"
+      }
+    },
+    {
+      "name": "pict-dashboard",
+      "component": "pictDashboard",
+      "slot": "pict-dashboard-slot",
+      "online": true,
+      "offline": false
+    },
+    {
       "name": "past-visits-detail-overview-shadow",
       "slot": "patient-chart-encounters-dashboard-slot",
       "component": "pastVisitsDetailOverviewShadow",
@@ -250,6 +269,17 @@
       "name": "recent-diagnoses-widget",
       "component": "recentDiagnosesWidget",
       "slot": "patient-chart-summary-dashboard-slot",
+      "online": true,
+      "offline": false
+    },
+    {
+      "name": "pict-summary-card",
+      "component": "pictSummaryCard",
+      "slot": "patient-chart-summary-dashboard-slot",
+      "privileges": "ethiopiaemr: PICT: View PICT Corner",
+      "meta": {
+        "fullWidth": false
+      },
       "online": true,
       "offline": false
     },

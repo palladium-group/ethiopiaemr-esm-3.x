@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import {
   Encounter,
   fetchCurrentPatient,
@@ -30,6 +29,7 @@ const buildFormWorkspaceData = (
   formUuid: string,
   formName: string,
   handlePostResponse?: (encounter: Encounter) => void,
+  encounterUuid = '',
 ) => {
   if (!visit?.uuid || !visit?.visitType?.uuid) {
     throw new Error('Invalid visit data received');
@@ -44,33 +44,33 @@ const buildFormWorkspaceData = (
       uuid: formUuid,
       visitTypeUuid: visit.visitType.uuid,
     },
-    encounterUuid: '',
+    encounterUuid,
     handlePostResponse,
   };
 };
 
 /**
- * Launches triage form workspace for central triage workflow
- * Shows queue modal after form submission
+ * Opens a form in the clinical workflow form-entry workspace from a home page (outside the patient chart).
+ * Pass `encounterUuid` to edit an existing encounter.
  */
-export const launchTriageFormWorkspace = (
-  patient: Awaited<ReturnType<typeof fetchCurrentPatient>>,
-  patientUuid: string,
-  visit: Visit,
-  formUuid: string,
-  formName: string,
-  t: TFunction<'translation', undefined>,
-  triageId: string,
-) => {
-  const handleShowModal = (_encounter: Encounter) => {
-    const dispose = showModal('triage-queue-assignment-modal', {
-      activeVisit: visit,
-      triageId,
-      closeModal: () => dispose(),
-    });
-  };
-
-  const workspaceData = buildFormWorkspaceData(patient, visit, formUuid, formName, handleShowModal);
+export const launchClinicalWorkflowFormWorkspace = ({
+  patient,
+  patientUuid,
+  visit,
+  formUuid,
+  formName,
+  handlePostResponse,
+  encounterUuid,
+}: {
+  patient: Awaited<ReturnType<typeof fetchCurrentPatient>>;
+  patientUuid: string;
+  visit: Visit;
+  formUuid: string;
+  formName: string;
+  handlePostResponse?: (encounter: Encounter) => void;
+  encounterUuid?: string;
+}) => {
+  const workspaceData = buildFormWorkspaceData(patient, visit, formUuid, formName, handlePostResponse, encounterUuid);
 
   launchWorkspace2('clinical-workflow-patient-form-entry-workspace', workspaceData, {
     patient: patient,
@@ -85,6 +85,36 @@ export const launchTriageFormWorkspace = (
       workspaceContainer.style.zIndex = '100';
     }
   }, 0);
+};
+
+/**
+ * Launches triage form workspace for central triage workflow
+ * Shows queue modal after form submission
+ */
+export const launchTriageFormWorkspace = (
+  patient: Awaited<ReturnType<typeof fetchCurrentPatient>>,
+  patientUuid: string,
+  visit: Visit,
+  formUuid: string,
+  formName: string,
+  triageId: string,
+) => {
+  const handleShowModal = () => {
+    const dispose = showModal('triage-queue-assignment-modal', {
+      activeVisit: visit,
+      triageId,
+      closeModal: () => dispose(),
+    });
+  };
+
+  launchClinicalWorkflowFormWorkspace({
+    patient,
+    patientUuid,
+    visit,
+    formUuid,
+    formName,
+    handlePostResponse: handleShowModal,
+  });
 };
 
 interface UseStartVisitAndLaunchTriageFormReturn {
@@ -193,7 +223,7 @@ export const useStartVisitAndLaunchTriageForm = (): UseStartVisitAndLaunchTriage
         invalidateVisitCache(patientUuid);
 
         // Launch triage form workspace with visit
-        launchTriageFormWorkspace(patient, patientUuid, visit, formUuid, formName, t, triageId);
+        launchTriageFormWorkspace(patient, patientUuid, visit, formUuid, formName, triageId);
       } catch (err) {
         const errorMessage =
           err instanceof Error ? err.message : t('triageDashboardUnexpectedError', 'An unexpected error occurred');
