@@ -2,9 +2,10 @@ import { openmrsFetch, restBaseUrl, type Visit } from '@openmrs/esm-framework';
 import type { QueueEntry } from '../types';
 import {
   buildTriageAssignmentCountUrl,
-  endActiveQueueEntriesForPatient,
   formatQueueEntriesDisplay,
   formatQueueEntryDisplay,
+  getErrorMessage,
+  postAtomicQueueAssignment,
   queueOptionLabel,
   setAssignedQueueVisitAttribute,
 } from './triage-queue-assignment.resource';
@@ -175,129 +176,85 @@ describe('formatQueueEntryDisplay and formatQueueEntriesDisplay', () => {
   });
 });
 
-describe('endActiveQueueEntriesForPatient', () => {
+describe('postAtomicQueueAssignment', () => {
   beforeEach(() => {
     mockedOpenmrsFetch.mockReset();
-  });
-
-  it('returns an empty array when the patient has no active queue entries', async () => {
-    mockedOpenmrsFetch.mockResolvedValueOnce({
+    mockedOpenmrsFetch.mockResolvedValue({
       ok: true,
-      data: { results: [] },
+      data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [] },
     } as never);
+  });
 
-    const removed = await endActiveQueueEntriesForPatient('patient-1');
+  it('posts a single atomic queue assignment request with optional attribute type uuids', async () => {
+    await postAtomicQueueAssignment({
+      visitUuid: 'visit-1',
+      patientUuid: 'patient-1',
+      queueUuid: 'queue-2',
+      locationUuid: 'loc-2',
+      priorityUuid: 'pri-1',
+      statusUuid: 'st-1',
+      sortWeight: 1,
+      visitQueueNumberAttributeTypeUuid: 'attr-queue-num',
+      assignedQueueVisitAttributeTypeUuid: ASSIGNED_QUEUE_ATTRIBUTE_TYPE_UUID,
+    });
 
-    expect(removed).toEqual([]);
     expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(1);
-    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(expect.stringContaining('patient=patient-1&isEnded=false'));
-  });
-
-  it('ends all non-ended active queue entries and skips already-ended results', async () => {
-    const activeEntry1 = {
-      uuid: 'qe-1',
-      startedAt: '2026-12-10T08:00:00.000Z',
-      endedAt: null,
-      queue: { uuid: 'q-1', name: 'Adult OPD', location: { name: 'OPD 1' } },
-    } as unknown as QueueEntry;
-    const activeEntry2 = {
-      uuid: 'qe-2',
-      startedAt: '2026-12-10T08:05:00.000Z',
-      endedAt: null,
-      queue: { uuid: 'q-2', name: 'Lab Queue', location: { name: 'Lab' } },
-    } as unknown as QueueEntry;
-    const endedEntry = {
-      uuid: 'qe-3',
-      startedAt: '2026-12-10T07:00:00.000Z',
-      endedAt: '2026-12-10T07:30:00.000Z',
-      queue: { uuid: 'q-3', name: 'Old Queue' },
-    } as unknown as QueueEntry;
-
-    mockedOpenmrsFetch
-      .mockResolvedValueOnce({
-        ok: true,
-        data: { results: [activeEntry1, endedEntry, activeEntry2] },
-      } as never)
-      .mockResolvedValue({ ok: true } as never);
-
-    const removed = await endActiveQueueEntriesForPatient('patient-1');
-
-    expect(removed).toEqual([activeEntry1, activeEntry2]);
-    expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(3);
-    expect(mockedOpenmrsFetch).toHaveBeenNthCalledWith(
-      2,
-      `${restBaseUrl}/queue-entry/qe-1`,
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(
+      `${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`,
       expect.objectContaining({
         method: 'POST',
-        body: expect.objectContaining({ endedAt: expect.any(String) }),
-      }),
-    );
-    expect(mockedOpenmrsFetch).toHaveBeenNthCalledWith(
-      3,
-      `${restBaseUrl}/queue-entry/qe-2`,
-      expect.objectContaining({
-        method: 'POST',
-        body: expect.objectContaining({ endedAt: expect.any(String) }),
+        body: {
+          visitUuid: 'visit-1',
+          patientUuid: 'patient-1',
+          queueUuid: 'queue-2',
+          locationUuid: 'loc-2',
+          priorityUuid: 'pri-1',
+          statusUuid: 'st-1',
+          sortWeight: 1,
+          visitQueueNumberAttributeTypeUuid: 'attr-queue-num',
+          assignedQueueVisitAttributeTypeUuid: ASSIGNED_QUEUE_ATTRIBUTE_TYPE_UUID,
+        },
       }),
     );
   });
 
-  it('ignores entries that were concurrently ended by another user', async () => {
-    const activeEntry = {
-      uuid: 'qe-1',
-      startedAt: '2026-12-10T08:00:00.000Z',
-      endedAt: null,
-      queue: { uuid: 'q-1', name: 'Adult OPD' },
-    } as unknown as QueueEntry;
+  it('omits optional attribute type uuids when not configured', async () => {
+    await postAtomicQueueAssignment({
+      visitUuid: 'visit-1',
+      patientUuid: 'patient-1',
+      queueUuid: 'queue-2',
+      locationUuid: 'loc-2',
+      priorityUuid: 'pri-1',
+      statusUuid: 'st-1',
+      sortWeight: 0,
+    });
 
-    mockedOpenmrsFetch
-      .mockResolvedValueOnce({ ok: true, data: { results: [activeEntry] } } as never)
-      .mockRejectedValueOnce({
-        responseBody: { error: { message: 'Cannot edit a queue entry that has already ended' } },
-      });
-
-    const removed = await endActiveQueueEntriesForPatient('patient-1');
-
-    expect(removed).toEqual([]);
-  });
-
-  it('rethrows unexpected errors so callers do not create duplicate queue entries', async () => {
-    const activeEntry = {
-      uuid: 'qe-1',
-      startedAt: '2026-12-10T08:00:00.000Z',
-      endedAt: null,
-      queue: { uuid: 'q-1', name: 'Adult OPD' },
-    } as unknown as QueueEntry;
-
-    mockedOpenmrsFetch
-      .mockResolvedValueOnce({ ok: true, data: { results: [activeEntry] } } as never)
-      .mockRejectedValueOnce(new Error('Network failure'));
-
-    await expect(endActiveQueueEntriesForPatient('patient-1')).rejects.toThrow('Network failure');
-  });
-
-  it('clamps endedAt to startedAt when startedAt is slightly ahead of local clock', async () => {
-    const futureStart = new Date(Date.now() + 60_000).toISOString();
-    const activeEntry = {
-      uuid: 'qe-1',
-      startedAt: futureStart,
-      endedAt: null,
-      queue: { uuid: 'q-1', name: 'Adult OPD' },
-    } as unknown as QueueEntry;
-
-    mockedOpenmrsFetch
-      .mockResolvedValueOnce({ ok: true, data: { results: [activeEntry] } } as never)
-      .mockResolvedValueOnce({ ok: true } as never);
-
-    await endActiveQueueEntriesForPatient('patient-1');
-
-    expect(mockedOpenmrsFetch).toHaveBeenNthCalledWith(
-      2,
-      `${restBaseUrl}/queue-entry/qe-1`,
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(
+      `${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`,
       expect.objectContaining({
         method: 'POST',
-        body: { endedAt: futureStart },
+        body: {
+          visitUuid: 'visit-1',
+          patientUuid: 'patient-1',
+          queueUuid: 'queue-2',
+          locationUuid: 'loc-2',
+          priorityUuid: 'pri-1',
+          statusUuid: 'st-1',
+          sortWeight: 0,
+        },
       }),
     );
+  });
+});
+
+describe('getErrorMessage', () => {
+  it('prefers responseBody.error.message when present', () => {
+    expect(
+      getErrorMessage({
+        message: 'Bad Request',
+        responseBody: { error: { message: 'Visit does not belong to patient' } },
+      }),
+    ).toBe('Visit does not belong to patient');
+    expect(getErrorMessage({ message: 'Network error' })).toBe('Network error');
   });
 });

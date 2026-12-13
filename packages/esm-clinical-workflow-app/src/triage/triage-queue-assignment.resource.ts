@@ -3,8 +3,6 @@ import dayjs from 'dayjs';
 import useSWR from 'swr';
 import { openmrsFetch, restBaseUrl, useConfig, type FetchResponse, type Visit } from '@openmrs/esm-framework';
 import type { ClinicalWorkflowConfig } from '../config-schema';
-import { isAlreadyEndedQueueEntryError } from '../queue-room/queue-entries.resource';
-import { removePatientFromQueue } from '../patient-transfer/queue-entry-actions.resource';
 import type { QueueEntry } from '../types';
 
 const DUPLICATE_QUEUE_ENTRY_ERROR_CODE = '[queue.entry.duplicate.patient]';
@@ -142,20 +140,16 @@ export async function setAssignedQueueVisitAttribute(
   });
 }
 
-export function isDuplicateQueueEntryError(error: unknown) {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-  const withBody = error as { message?: string; responseBody?: { error?: { message?: string } } };
-  const errorMessage = withBody.responseBody?.error?.message || withBody.message || '';
-  return errorMessage.includes(DUPLICATE_QUEUE_ENTRY_ERROR_CODE);
-}
-
 export function getErrorMessage(error: unknown) {
   if (!error || typeof error !== 'object') {
     return undefined;
   }
-  return (error as { message?: string }).message;
+  const withBody = error as { message?: string; responseBody?: { error?: { message?: string } } };
+  return withBody.responseBody?.error?.message || withBody.message;
+}
+
+export function isDuplicateQueueEntryError(error: unknown) {
+  return (getErrorMessage(error) ?? '').includes(DUPLICATE_QUEUE_ENTRY_ERROR_CODE);
 }
 
 export function formatQueueLabel(queueName?: string | null, locationName?: string | null): string | null {
@@ -204,32 +198,37 @@ export function useActivePatientQueueEntries(patientUuid?: string) {
   };
 }
 
-export async function endActiveQueueEntriesForPatient(patientUuid: string): Promise<QueueEntry[]> {
-  if (!patientUuid) {
-    return [];
-  }
+interface AtomicQueueAssignmentParams {
+  visitUuid: string;
+  patientUuid: string;
+  queueUuid: string;
+  locationUuid: string;
+  priorityUuid: string;
+  statusUuid: string;
+  sortWeight: number;
+  visitQueueNumberAttributeTypeUuid?: string;
+  assignedQueueVisitAttributeTypeUuid?: string;
+}
 
-  const response = await openmrsFetch<{ results?: QueueEntry[] }>(getActiveQueueEntriesUrl(patientUuid));
-  const activeEntries = response.data?.results?.filter((entry) => Boolean(entry?.uuid) && !entry.endedAt) ?? [];
-  const removedEntries: QueueEntry[] = [];
+interface AtomicQueueAssignmentResponse {
+  queueEntry: QueueEntry;
+  removedQueueEntries: QueueEntry[];
+}
 
-  for (const entry of activeEntries) {
-    const startedAtMs = entry.startedAt ? new Date(entry.startedAt).getTime() : NaN;
-    const endedAt = new Date(
-      Number.isFinite(startedAtMs) ? Math.max(Date.now(), startedAtMs) : Date.now(),
-    ).toISOString();
-
-    try {
-      await removePatientFromQueue(entry.uuid, endedAt);
-      removedEntries.push(entry);
-    } catch (error) {
-      if (!isAlreadyEndedQueueEntryError(error)) {
-        throw error;
-      }
-    }
-  }
-
-  return removedEntries;
+export function postAtomicQueueAssignment({
+  visitQueueNumberAttributeTypeUuid,
+  assignedQueueVisitAttributeTypeUuid,
+  ...required
+}: AtomicQueueAssignmentParams) {
+  return openmrsFetch<AtomicQueueAssignmentResponse>(`${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: {
+      ...required,
+      ...(visitQueueNumberAttributeTypeUuid ? { visitQueueNumberAttributeTypeUuid } : {}),
+      ...(assignedQueueVisitAttributeTypeUuid ? { assignedQueueVisitAttributeTypeUuid } : {}),
+    },
+  });
 }
 
 export async function postQueueEntry(

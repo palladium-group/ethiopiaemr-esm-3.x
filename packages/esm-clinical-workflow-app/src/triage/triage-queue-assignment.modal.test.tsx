@@ -10,9 +10,7 @@ import {
   useMutateQueueEntries,
 } from '../queue-room/queue-entries.resource';
 import {
-  endActiveQueueEntriesForPatient,
-  postQueueEntry,
-  setAssignedQueueVisitAttribute,
+  postAtomicQueueAssignment,
   useActivePatientQueueEntries,
   useTriageAssignmentCounts,
 } from './triage-queue-assignment.resource';
@@ -34,11 +32,9 @@ jest.mock('../queue-room/queue-entries.resource', () => ({
 
 jest.mock('./triage-queue-assignment.resource', () => ({
   ...jest.requireActual('./triage-queue-assignment.resource'),
-  endActiveQueueEntriesForPatient: jest.fn(),
   getErrorMessage: jest.fn((e) => e?.message ?? 'Error'),
   isDuplicateQueueEntryError: jest.fn(() => false),
-  postQueueEntry: jest.fn(),
-  setAssignedQueueVisitAttribute: jest.fn(),
+  postAtomicQueueAssignment: jest.fn(),
   useActivePatientQueueEntries: jest.fn(),
   useTriageAssignmentCounts: jest.fn(),
 }));
@@ -51,9 +47,7 @@ const mockUseQueues = useQueues as jest.Mock;
 const mockUseMutateQueueEntries = useMutateQueueEntries as jest.Mock;
 const mockUseActivePatientQueueEntries = useActivePatientQueueEntries as jest.Mock;
 const mockUseTriageAssignmentCounts = useTriageAssignmentCounts as jest.Mock;
-const mockEndActiveQueueEntriesForPatient = endActiveQueueEntriesForPatient as jest.Mock;
-const mockPostQueueEntry = postQueueEntry as jest.Mock;
-const mockSetAssignedQueueVisitAttribute = setAssignedQueueVisitAttribute as jest.Mock;
+const mockPostAtomicQueueAssignment = postAtomicQueueAssignment as jest.Mock;
 const mockShowSnackbar = showSnackbar as jest.Mock;
 
 const mockVisit: Visit = {
@@ -77,9 +71,9 @@ describe('TriageQueueAssignmentModal', () => {
       isLoading: false,
     });
     mockUseTriageAssignmentCounts.mockReturnValue({ byLocationUuid: {}, isLoading: false });
-    mockEndActiveQueueEntriesForPatient.mockResolvedValue([]);
-    mockPostQueueEntry.mockResolvedValue({});
-    mockSetAssignedQueueVisitAttribute.mockResolvedValue({});
+    mockPostAtomicQueueAssignment.mockResolvedValue({
+      data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [] },
+    });
 
     mockUseConfig.mockImplementation((opts?: { externalModuleName?: string }) => {
       if (opts?.externalModuleName === '@openmrs/esm-service-queues-app') {
@@ -196,21 +190,17 @@ describe('TriageQueueAssignmentModal', () => {
       fireEvent.click(submitButton);
 
       await waitFor(() => {
-        expect(mockPostQueueEntry).toHaveBeenCalledWith(
-          'visit-123',
-          'queue-norm-service',
-          'patient-456',
-          'priority-emergency-uuid',
-          'status-default-uuid',
-          1, // sortWeight = 1 for emergency
-          'loc-norm-1',
-          'attr-queue-number',
-        );
-        expect(mockSetAssignedQueueVisitAttribute).toHaveBeenCalledWith(
-          mockVisit,
-          'attr-assigned-queue-uuid',
-          'loc-norm-1',
-        );
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledWith({
+          visitUuid: 'visit-123',
+          queueUuid: 'queue-norm-service',
+          patientUuid: 'patient-456',
+          priorityUuid: 'priority-emergency-uuid',
+          statusUuid: 'status-default-uuid',
+          sortWeight: 1, // sortWeight = 1 for emergency
+          locationUuid: 'loc-norm-1',
+          visitQueueNumberAttributeTypeUuid: 'attr-queue-number',
+          assignedQueueVisitAttributeTypeUuid: 'attr-assigned-queue-uuid',
+        });
         expect(closeModal).toHaveBeenCalled();
       });
     });
@@ -279,16 +269,17 @@ describe('TriageQueueAssignmentModal', () => {
       fireEvent.click(screen.getByRole('button', { name: /add patient to queue/i }));
 
       await waitFor(() => {
-        expect(mockPostQueueEntry).toHaveBeenCalledWith(
-          'visit-123',
-          'queue-norm-service',
-          'patient-456',
-          'priority-normal-uuid',
-          'status-default-uuid',
-          0, // sortWeight = 0 for non-emergency
-          'loc-norm-1',
-          'attr-queue-number',
-        );
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledWith({
+          visitUuid: 'visit-123',
+          queueUuid: 'queue-norm-service',
+          patientUuid: 'patient-456',
+          priorityUuid: 'priority-normal-uuid',
+          statusUuid: 'status-default-uuid',
+          sortWeight: 0, // sortWeight = 0 for non-emergency
+          locationUuid: 'loc-norm-1',
+          visitQueueNumberAttributeTypeUuid: 'attr-queue-number',
+          assignedQueueVisitAttributeTypeUuid: 'attr-assigned-queue-uuid',
+        });
         expect(closeModal).toHaveBeenCalled();
       });
     });
@@ -312,10 +303,12 @@ describe('TriageQueueAssignmentModal', () => {
         activeQueueDisplay: 'General Doctor Service (General OPD Location 1)',
         isLoading: false,
       });
-      mockEndActiveQueueEntriesForPatient.mockResolvedValue([existingQueueEntry]);
+      mockPostAtomicQueueAssignment.mockResolvedValue({
+        data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [existingQueueEntry] },
+      });
     });
 
-    it('shows a warning banner about the existing queue and removes it before creating the new queue entry', async () => {
+    it('shows a warning banner about the existing queue and submits an atomic reassignment request', async () => {
       render(<TriageQueueAssignmentModal activeVisit={mockVisit} triageId="emergency" closeModal={closeModal} />);
 
       expect(screen.getByText('Patient is already in a queue')).toBeInTheDocument();
@@ -336,11 +329,7 @@ describe('TriageQueueAssignmentModal', () => {
       fireEvent.click(submitButton);
 
       await waitFor(() => {
-        expect(mockEndActiveQueueEntriesForPatient).toHaveBeenCalledWith('patient-456');
-        expect(mockPostQueueEntry).toHaveBeenCalled();
-        expect(mockEndActiveQueueEntriesForPatient.mock.invocationCallOrder[0]).toBeLessThan(
-          mockPostQueueEntry.mock.invocationCallOrder[0],
-        );
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(1);
         expect(mockShowSnackbar).toHaveBeenCalledWith(
           expect.objectContaining({
             kind: 'success',
@@ -351,8 +340,8 @@ describe('TriageQueueAssignmentModal', () => {
       });
     });
 
-    it('does not create a new queue entry if removing the previous queue entry fails', async () => {
-      mockEndActiveQueueEntriesForPatient.mockRejectedValueOnce(new Error('Failed to end previous queue'));
+    it('keeps the modal open and shows an error snackbar if atomic reassignment fails', async () => {
+      mockPostAtomicQueueAssignment.mockRejectedValueOnce(new Error('Transaction rolled back'));
 
       render(<TriageQueueAssignmentModal activeVisit={mockVisit} triageId="emergency" closeModal={closeModal} />);
 
@@ -367,12 +356,11 @@ describe('TriageQueueAssignmentModal', () => {
       fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
 
       await waitFor(() => {
-        expect(mockEndActiveQueueEntriesForPatient).toHaveBeenCalledWith('patient-456');
-        expect(mockPostQueueEntry).not.toHaveBeenCalled();
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(1);
         expect(mockShowSnackbar).toHaveBeenCalledWith(
           expect.objectContaining({
             kind: 'error',
-            subtitle: 'Failed to end previous queue',
+            subtitle: 'Transaction rolled back',
           }),
         );
         expect(closeModal).not.toHaveBeenCalled();

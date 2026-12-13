@@ -5,12 +5,10 @@ import type { TFunction } from 'i18next';
 import { showSnackbar, type Visit } from '@openmrs/esm-framework';
 import { invalidateVisitCache } from './triage.resource';
 import {
-  endActiveQueueEntriesForPatient,
   formatQueueEntriesDisplay,
   getErrorMessage,
   isDuplicateQueueEntryError,
-  postQueueEntry,
-  setAssignedQueueVisitAttribute,
+  postAtomicQueueAssignment,
 } from './triage-queue-assignment.resource';
 
 export const ActiveQueueWarning: React.FC<{ activeQueueDisplay: string | null }> = ({ activeQueueDisplay }) => {
@@ -74,35 +72,32 @@ export async function assignPatientToQueue({
   mutateQueueEntries: () => void;
   t: TFunction;
 }): Promise<boolean> {
-  let removedEntriesCount = 0;
-
   try {
-    const removedEntries = await endActiveQueueEntriesForPatient(patientUuid);
-    removedEntriesCount = removedEntries.length;
-    const previousQueueName = formatQueueEntriesDisplay(removedEntries);
-
-    await postQueueEntry(
-      activeVisit.uuid,
-      queueService,
+    const response = await postAtomicQueueAssignment({
+      visitUuid: activeVisit.uuid,
       patientUuid,
-      priority,
+      queueUuid: queueService,
+      locationUuid: queueLocation,
+      priorityUuid: priority,
       statusUuid,
       sortWeight,
-      queueLocation,
-      visitQueueNumberAttributeUuid,
-    );
-    await setAssignedQueueVisitAttribute(activeVisit, assignedQueueVisitAttributeTypeUuid, queueLocation);
+      visitQueueNumberAttributeTypeUuid: visitQueueNumberAttributeUuid,
+      assignedQueueVisitAttributeTypeUuid,
+    });
+    const removedEntries = response?.data?.removedQueueEntries ?? [];
+    const previousQueueName = formatQueueEntriesDisplay(removedEntries);
+
     invalidateVisitCache(patientUuid);
     mutateQueueEntries();
     showSnackbar({
       kind: 'success',
       isLowContrast: true,
       title:
-        removedEntriesCount > 0
+        removedEntries.length > 0
           ? t('patientReassignedToQueue', 'Patient reassigned to queue')
           : t('addedPatientToQueue', 'Added patient to queue'),
       subtitle:
-        removedEntriesCount > 0 && previousQueueName
+        removedEntries.length > 0 && previousQueueName
           ? t('removedFromPreviousQueueAndAssigned', 'Removed from {{previousQueue}} and assigned to the new queue.', {
               previousQueue: previousQueueName,
             })
@@ -110,9 +105,6 @@ export async function assignPatientToQueue({
     });
     return true;
   } catch (error) {
-    if (removedEntriesCount > 0) {
-      mutateQueueEntries();
-    }
     if (isDuplicateQueueEntryError(error)) {
       showSnackbar({
         title: t('patientAlreadyInQueue', 'Patient already in queue'),
