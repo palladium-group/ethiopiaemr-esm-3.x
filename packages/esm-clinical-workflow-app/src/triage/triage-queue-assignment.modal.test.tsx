@@ -200,6 +200,8 @@ describe('TriageQueueAssignmentModal', () => {
           locationUuid: 'loc-norm-1',
           visitQueueNumberAttributeTypeUuid: 'attr-queue-number',
           assignedQueueVisitAttributeTypeUuid: 'attr-assigned-queue-uuid',
+          idempotencyKey: expect.any(String),
+          expectedActiveQueueEntryUuids: [],
         });
         expect(closeModal).toHaveBeenCalled();
       });
@@ -279,6 +281,8 @@ describe('TriageQueueAssignmentModal', () => {
           locationUuid: 'loc-norm-1',
           visitQueueNumberAttributeTypeUuid: 'attr-queue-number',
           assignedQueueVisitAttributeTypeUuid: 'attr-assigned-queue-uuid',
+          idempotencyKey: expect.any(String),
+          expectedActiveQueueEntryUuids: [],
         });
         expect(closeModal).toHaveBeenCalled();
       });
@@ -330,6 +334,12 @@ describe('TriageQueueAssignmentModal', () => {
 
       await waitFor(() => {
         expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(1);
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            idempotencyKey: expect.any(String),
+            expectedActiveQueueEntryUuids: ['qe-prev-1'],
+          }),
+        );
         expect(mockShowSnackbar).toHaveBeenCalledWith(
           expect.objectContaining({
             kind: 'success',
@@ -338,6 +348,92 @@ describe('TriageQueueAssignmentModal', () => {
         );
         expect(closeModal).toHaveBeenCalled();
       });
+    });
+
+    it('reuses the same idempotencyKey when retrying after a failed submission', async () => {
+      mockPostAtomicQueueAssignment.mockReset();
+      mockPostAtomicQueueAssignment.mockRejectedValueOnce(new Error('Network timeout')).mockResolvedValueOnce({
+        data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [existingQueueEntry] },
+      });
+
+      render(<TriageQueueAssignmentModal activeVisit={mockVisit} triageId="emergency" closeModal={closeModal} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /select a queue location/i }));
+      fireEvent.click(screen.getByRole('option', { name: /general opd location 1/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('combobox')).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'queue-norm-service' } });
+
+      fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+      await waitFor(() => {
+        expect(mockShowSnackbar).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: 'error',
+            subtitle: 'Network timeout',
+          }),
+        );
+        expect(screen.getByRole('button', { name: /reassign patient to queue/i })).toBeEnabled();
+        expect(closeModal).not.toHaveBeenCalled();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+      await waitFor(() => {
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(2);
+        expect(closeModal).toHaveBeenCalled();
+      });
+
+      const firstKey = mockPostAtomicQueueAssignment.mock.calls[0][0].idempotencyKey;
+      const secondKey = mockPostAtomicQueueAssignment.mock.calls[1][0].idempotencyKey;
+      expect(firstKey).toBeTruthy();
+      expect(secondKey).toBe(firstKey);
+    });
+
+    it('refreshes queue entries, shows a warning, and rotates idempotencyKey on 409 conflict', async () => {
+      mockPostAtomicQueueAssignment.mockReset();
+      mockPostAtomicQueueAssignment
+        .mockRejectedValueOnce({ status: 409, message: 'Active queue changed' })
+        .mockResolvedValueOnce({
+          data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [existingQueueEntry] },
+        });
+
+      render(<TriageQueueAssignmentModal activeVisit={mockVisit} triageId="emergency" closeModal={closeModal} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /select a queue location/i }));
+      fireEvent.click(screen.getByRole('option', { name: /general opd location 1/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('combobox')).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'queue-norm-service' } });
+
+      fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+      await waitFor(() => {
+        expect(mutateQueueEntries).toHaveBeenCalledTimes(1);
+        expect(mockShowSnackbar).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: 'warning',
+            title: 'Queue assignment changed',
+          }),
+        );
+        expect(screen.getByRole('button', { name: /reassign patient to queue/i })).toBeEnabled();
+        expect(closeModal).not.toHaveBeenCalled();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+      await waitFor(() => {
+        expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(2);
+        expect(closeModal).toHaveBeenCalled();
+      });
+
+      const firstKey = mockPostAtomicQueueAssignment.mock.calls[0][0].idempotencyKey;
+      const secondKey = mockPostAtomicQueueAssignment.mock.calls[1][0].idempotencyKey;
+      expect(secondKey).not.toBe(firstKey);
     });
 
     it('keeps the modal open and shows an error snackbar if atomic reassignment fails', async () => {

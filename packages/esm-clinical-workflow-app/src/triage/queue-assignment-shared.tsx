@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { InlineNotification } from '@carbon/react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -8,8 +8,48 @@ import {
   formatQueueEntriesDisplay,
   getErrorMessage,
   isDuplicateQueueEntryError,
+  isQueueAssignmentConflictError,
   postAtomicQueueAssignment,
 } from './triage-queue-assignment.resource';
+
+function generateUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function useQueueAssignmentIdempotencyKey(selectionKey: string) {
+  const keyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    keyRef.current = null;
+  }, [selectionKey]);
+
+  const getIdempotencyKey = useCallback(() => {
+    if (!keyRef.current) {
+      keyRef.current = generateUuidV4();
+    }
+    return keyRef.current;
+  }, []);
+
+  const resetIdempotencyKey = useCallback(() => {
+    keyRef.current = null;
+  }, []);
+
+  return { getIdempotencyKey, resetIdempotencyKey };
+}
 
 export const ActiveQueueWarning: React.FC<{ activeQueueDisplay: string | null }> = ({ activeQueueDisplay }) => {
   const { t } = useTranslation();
@@ -57,6 +97,9 @@ export async function assignPatientToQueue({
   sortWeight,
   visitQueueNumberAttributeUuid,
   assignedQueueVisitAttributeTypeUuid,
+  idempotencyKey,
+  expectedActiveQueueEntryUuids,
+  onConflict,
   mutateQueueEntries,
   t,
 }: {
@@ -69,6 +112,9 @@ export async function assignPatientToQueue({
   sortWeight: number;
   visitQueueNumberAttributeUuid?: string;
   assignedQueueVisitAttributeTypeUuid: string;
+  idempotencyKey: string;
+  expectedActiveQueueEntryUuids: string[];
+  onConflict?: () => void;
   mutateQueueEntries: () => void;
   t: TFunction;
 }): Promise<boolean> {
@@ -83,6 +129,8 @@ export async function assignPatientToQueue({
       sortWeight,
       visitQueueNumberAttributeTypeUuid: visitQueueNumberAttributeUuid,
       assignedQueueVisitAttributeTypeUuid,
+      idempotencyKey,
+      expectedActiveQueueEntryUuids,
     });
     const removedEntries = response?.data?.removedQueueEntries ?? [];
     const previousQueueName = formatQueueEntriesDisplay(removedEntries);
@@ -105,7 +153,20 @@ export async function assignPatientToQueue({
     });
     return true;
   } catch (error) {
-    if (isDuplicateQueueEntryError(error)) {
+    if (isQueueAssignmentConflictError(error)) {
+      mutateQueueEntries();
+      onConflict?.();
+      showSnackbar({
+        title: t('queueAssignmentChanged', 'Queue assignment changed'),
+        kind: 'warning',
+        subtitle:
+          getErrorMessage(error) ||
+          t(
+            'queueAssignmentChangedMessage',
+            'This patient was already updated in another session. Review the current queue and try again.',
+          ),
+      });
+    } else if (isDuplicateQueueEntryError(error)) {
       showSnackbar({
         title: t('patientAlreadyInQueue', 'Patient already in queue'),
         kind: 'warning',

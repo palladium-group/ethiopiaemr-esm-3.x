@@ -5,6 +5,7 @@ import {
   formatQueueEntriesDisplay,
   formatQueueEntryDisplay,
   getErrorMessage,
+  isQueueAssignmentConflictError,
   postAtomicQueueAssignment,
   queueOptionLabel,
   setAssignedQueueVisitAttribute,
@@ -185,7 +186,7 @@ describe('postAtomicQueueAssignment', () => {
     } as never);
   });
 
-  it('posts a single atomic queue assignment request with optional attribute type uuids', async () => {
+  it('posts a single atomic queue assignment request with optional fields', async () => {
     await postAtomicQueueAssignment({
       visitUuid: 'visit-1',
       patientUuid: 'patient-1',
@@ -196,6 +197,8 @@ describe('postAtomicQueueAssignment', () => {
       sortWeight: 1,
       visitQueueNumberAttributeTypeUuid: 'attr-queue-num',
       assignedQueueVisitAttributeTypeUuid: ASSIGNED_QUEUE_ATTRIBUTE_TYPE_UUID,
+      idempotencyKey: '11111111-1111-4111-8111-111111111111',
+      expectedActiveQueueEntryUuids: ['qe-old-1'],
     });
 
     expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(1);
@@ -213,6 +216,38 @@ describe('postAtomicQueueAssignment', () => {
           sortWeight: 1,
           visitQueueNumberAttributeTypeUuid: 'attr-queue-num',
           assignedQueueVisitAttributeTypeUuid: ASSIGNED_QUEUE_ATTRIBUTE_TYPE_UUID,
+          idempotencyKey: '11111111-1111-4111-8111-111111111111',
+          expectedActiveQueueEntryUuids: ['qe-old-1'],
+        },
+      }),
+    );
+  });
+
+  it('forwards an empty expectedActiveQueueEntryUuids array when provided', async () => {
+    await postAtomicQueueAssignment({
+      visitUuid: 'visit-1',
+      patientUuid: 'patient-1',
+      queueUuid: 'queue-2',
+      locationUuid: 'loc-2',
+      priorityUuid: 'pri-1',
+      statusUuid: 'st-1',
+      sortWeight: 0,
+      expectedActiveQueueEntryUuids: [],
+    });
+
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(
+      `${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`,
+      expect.objectContaining({
+        method: 'POST',
+        body: {
+          visitUuid: 'visit-1',
+          patientUuid: 'patient-1',
+          queueUuid: 'queue-2',
+          locationUuid: 'loc-2',
+          priorityUuid: 'pri-1',
+          statusUuid: 'st-1',
+          sortWeight: 0,
+          expectedActiveQueueEntryUuids: [],
         },
       }),
     );
@@ -256,5 +291,15 @@ describe('getErrorMessage', () => {
       }),
     ).toBe('Visit does not belong to patient');
     expect(getErrorMessage({ message: 'Network error' })).toBe('Network error');
+  });
+});
+
+describe('isQueueAssignmentConflictError', () => {
+  it('detects HTTP 409 errors on either top-level status or response.status', () => {
+    expect(isQueueAssignmentConflictError({ status: 409 })).toBe(true);
+    expect(isQueueAssignmentConflictError({ response: { status: 409 } })).toBe(true);
+    expect(isQueueAssignmentConflictError({ status: 400 })).toBe(false);
+    expect(isQueueAssignmentConflictError(new Error('Network error'))).toBe(false);
+    expect(isQueueAssignmentConflictError(null)).toBe(false);
   });
 });

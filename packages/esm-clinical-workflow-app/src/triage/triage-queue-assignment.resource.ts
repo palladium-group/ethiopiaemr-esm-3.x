@@ -152,6 +152,14 @@ export function isDuplicateQueueEntryError(error: unknown) {
   return (getErrorMessage(error) ?? '').includes(DUPLICATE_QUEUE_ENTRY_ERROR_CODE);
 }
 
+export function isQueueAssignmentConflictError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const withStatus = error as { status?: number; response?: { status?: number } };
+  return withStatus.status === 409 || withStatus.response?.status === 409;
+}
+
 export function formatQueueLabel(queueName?: string | null, locationName?: string | null): string | null {
   if (queueName && locationName) {
     return queueName.toLowerCase().includes(locationName.toLowerCase()) ? queueName : `${queueName} (${locationName})`;
@@ -208,6 +216,8 @@ interface AtomicQueueAssignmentParams {
   sortWeight: number;
   visitQueueNumberAttributeTypeUuid?: string;
   assignedQueueVisitAttributeTypeUuid?: string;
+  idempotencyKey?: string;
+  expectedActiveQueueEntryUuids?: string[];
 }
 
 interface AtomicQueueAssignmentResponse {
@@ -218,6 +228,8 @@ interface AtomicQueueAssignmentResponse {
 export function postAtomicQueueAssignment({
   visitQueueNumberAttributeTypeUuid,
   assignedQueueVisitAttributeTypeUuid,
+  idempotencyKey,
+  expectedActiveQueueEntryUuids,
   ...required
 }: AtomicQueueAssignmentParams) {
   return openmrsFetch<AtomicQueueAssignmentResponse>(`${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`, {
@@ -227,6 +239,8 @@ export function postAtomicQueueAssignment({
       ...required,
       ...(visitQueueNumberAttributeTypeUuid ? { visitQueueNumberAttributeTypeUuid } : {}),
       ...(assignedQueueVisitAttributeTypeUuid ? { assignedQueueVisitAttributeTypeUuid } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+      ...(expectedActiveQueueEntryUuids !== undefined ? { expectedActiveQueueEntryUuids } : {}),
     },
   });
 }

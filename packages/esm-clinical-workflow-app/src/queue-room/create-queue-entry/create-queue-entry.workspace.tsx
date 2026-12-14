@@ -48,6 +48,7 @@ import {
   ActiveQueueWarning,
   assignPatientToQueue,
   getQueueAssignmentSubmitLabel,
+  useQueueAssignmentIdempotencyKey,
 } from '../../triage/queue-assignment-shared';
 import { useActivePatientQueueEntries } from '../../triage/triage-queue-assignment.resource';
 import styles from './create-queue-entry.scss';
@@ -111,6 +112,7 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
     isLoading: isLoadingActiveQueue,
   } = useActivePatientQueueEntries(selectedPatientUuid || activeVisit?.patient?.uuid);
   const hasActiveQueueEntry = activeQueueEntries.length > 0;
+  const expectedActiveQueueEntryUuids = activeQueueEntries.map((entry) => entry.uuid).filter(Boolean);
 
   const [showContactDetails, setShowContactDetails] = useState(false);
   const handleToggleContactDetails = useCallback(() => {
@@ -156,6 +158,12 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
   const [searchTerm, setSearchTerm] = useState('');
   const [queueService, setQueueService] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // The key must not depend on the active entries: after a commit whose response was lost, the refetch
+  // changes them, and a retry must still carry the original key so the server returns the original result.
+  const { getIdempotencyKey, resetIdempotencyKey } = useQueueAssignmentIdempotencyKey(
+    `${priority}|${queueLocation}|${queueService}`,
+  );
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -257,6 +265,9 @@ const CreateQueueEntryWorkspace: React.FC<CreateQueueEntryWorkspaceProps> = (pro
         sortWeight: isEmergencyPrioritySelected ? 1 : 0,
         visitQueueNumberAttributeUuid: serviceQueuesConfig.visitQueueNumberAttributeUuid,
         assignedQueueVisitAttributeTypeUuid,
+        idempotencyKey: getIdempotencyKey(),
+        expectedActiveQueueEntryUuids,
+        onConflict: resetIdempotencyKey,
         mutateQueueEntries,
         t,
       });

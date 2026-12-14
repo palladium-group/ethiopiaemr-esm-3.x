@@ -31,7 +31,12 @@ import {
   useQueues,
 } from '../queue-room/queue-entries.resource';
 import { findTriageDefinition } from './triage-config';
-import { ActiveQueueWarning, assignPatientToQueue, getQueueAssignmentSubmitLabel } from './queue-assignment-shared';
+import {
+  ActiveQueueWarning,
+  assignPatientToQueue,
+  getQueueAssignmentSubmitLabel,
+  useQueueAssignmentIdempotencyKey,
+} from './queue-assignment-shared';
 import { useActivePatientQueueEntries, useTriageAssignmentCounts } from './triage-queue-assignment.resource';
 import styles from './triage-queue-assignment.scss';
 
@@ -146,12 +151,19 @@ const TriageQueueAssignmentModal: React.FC<TriageQueueAssignmentModalProps> = ({
     isLoading: isLoadingActiveQueue,
   } = useActivePatientQueueEntries(activeVisit?.patient?.uuid);
   const hasActiveQueueEntry = activeQueueEntries.length > 0;
+  const expectedActiveQueueEntryUuids = activeQueueEntries.map((entry) => entry.uuid).filter(Boolean);
 
   const [queueLocation, setQueueLocation] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [queueService, setQueueService] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // The key must not depend on the active entries: after a commit whose response was lost, the refetch
+  // changes them, and a retry must still carry the original key so the server returns the original result.
+  const { getIdempotencyKey, resetIdempotencyKey } = useQueueAssignmentIdempotencyKey(
+    `${priority}|${queueLocation}|${queueService}`,
+  );
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -241,6 +253,9 @@ const TriageQueueAssignmentModal: React.FC<TriageQueueAssignmentModalProps> = ({
         sortWeight: isEmergencyPrioritySelected ? 1 : 0,
         visitQueueNumberAttributeUuid: serviceQueuesConfig.visitQueueNumberAttributeUuid,
         assignedQueueVisitAttributeTypeUuid,
+        idempotencyKey: getIdempotencyKey(),
+        expectedActiveQueueEntryUuids,
+        onConflict: resetIdempotencyKey,
         mutateQueueEntries,
         t,
       });
