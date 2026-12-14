@@ -17,7 +17,7 @@ import { reviseOrderScheduledDate } from '../../resources/order-scheduling.resou
 import { installAppointmentSaveInterceptor } from './appointment-save-interceptor';
 import { isRadiologyAppointmentWorkspaceOpen, type Workspace2StoreState } from './appointment-workspace.utils';
 
-const APPOINTMENTS_APP_MODULE = '@openmrs/esm-appointments-app';
+const APPOINTMENTS_APP_MODULE = '@palladium-ethiopia/esm-appointments-quota-app';
 const APPOINTMENTS_FORM_COMPONENT = 'appointmentsFormWorkspace';
 
 interface RadiologyAppointmentWorkspaceProps {
@@ -27,7 +27,7 @@ interface RadiologyAppointmentWorkspaceProps {
 }
 
 /**
- * Thin wrapper around the community appointments form workspace. The form is embedded
+ * Thin wrapper around the Ethiopia appointments form workspace. The form is embedded
  * via single-spa Parcel so it renders in-place (child workspaces left a blank shell).
  */
 const RadiologyAppointmentWorkspace: React.FC<

@@ -1,4 +1,4 @@
-/** Community appointments booking form workspace (esm-appointments-app). */
+/** Appointments booking form workspace name. The Ethiopia quota app replaces the community component. */
 export const APPOINTMENTS_FORM_WORKSPACE = 'appointments-form-workspace';
 
 export const RADIOLOGY_APPOINTMENT_WORKSPACE = 'radiology-appointment-workspace';

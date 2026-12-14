@@ -1,0 +1,93 @@
+.control {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-block-end: 1px solid var(--cds-border-strong);
+  color: var(--cds-text-primary);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  inline-size: 100%;
+  min-block-size: 2.5rem;
+  padding: 0 2.5rem 0 1rem;
+  text-align: start;
+}
+
+.control:disabled {
+  color: var(--cds-text-disabled);
+  cursor: not-allowed;
+}
+
+.control:focus {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.placeholder {
+  color: var(--cds-text-helper);
+}
+
+.controlLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu {
+  background: var(--cds-layer);
+  border: 1px solid var(--cds-border-subtle);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  z-index: 9000;
+}
+
+.filter {
+  background: var(--cds-field);
+  border: 0;
+  border-block-end: 1px solid var(--cds-border-subtle);
+  color: var(--cds-text-primary);
+  flex: 0 0 auto;
+  font: inherit;
+  padding: 0.5rem 1rem;
+}
+
+.filter:focus {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+}
+
+.option {
+  background: transparent;
+  border: 0;
+  color: var(--cds-text-primary);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  inline-size: 100%;
+  padding: 0.5rem 1rem;
+  text-align: start;
+}
+
+.option:hover,
+.option:focus {
+  background: var(--cds-layer-hover);
+  outline: none;
+}
+
+.optionSelected {
+  background: var(--cds-layer-selected);
+}
+
+.empty {
+  color: var(--cds-text-secondary);
+  padding: 0.75rem 1rem;
+}

@@ -1,12 +1,9 @@
 import { defineConfigSchema, getSyncLifecycle } from '@openmrs/esm-framework';
 import { configSchema } from './config-schema';
 import { moduleName } from './constants';
-import { registerAppointmentQuotaFormSync } from './quota/register-quota-form-sync';
-import { registerBookingFormAllDayDefault } from './booking-form/register-all-day-default';
-import { mountQuotaOverlay } from './overlay/mount-quota-overlay';
-
-import CheckAvailabilityButtonExtension from './extensions/check-availability-button.extension';
-import QuotaBookingFormBootstrap from './extensions/quota-booking-form-bootstrap.extension';
+import { registerBookingWorkspaceOverride } from './booking-workspace/register-booking-workspace-override';
+import AppointmentsForm from './booking-workspace/appointments-form.workspace';
+import QuotaWorkspaceLoader from './extensions/quota-workspace-loader.extension';
 
 export { evaluateServiceQuota, formatDateKey, getDayOfWeekName, getQuotaLevel } from './quota/quota.helper';
 export type { EvaluateServiceQuotaInput } from './quota/quota.helper';
@@ -23,17 +20,14 @@ export const importTranslation = require.context('../translations', false, /.jso
 defineConfigSchema(moduleName, configSchema);
 
 export function startupApp() {
-  registerAppointmentQuotaFormSync();
-  registerBookingFormAllDayDefault();
-  mountQuotaOverlay();
+  registerBookingWorkspaceOverride();
 }
 
-export const checkAvailabilityButton = getSyncLifecycle(CheckAvailabilityButtonExtension, {
-  featureName: 'appointments-quota-check-availability-button',
+const lifecycleOptions = {
+  featureName: 'appointments-quota',
   moduleName,
-});
+};
 
-export const quotaBookingFormBootstrap = getSyncLifecycle(QuotaBookingFormBootstrap, {
-  featureName: 'appointments-quota-booking-form-bootstrap',
-  moduleName,
-});
+export const appointmentsFormWorkspace = getSyncLifecycle(AppointmentsForm, lifecycleOptions);
+
+export const quotaWorkspaceLoader = getSyncLifecycle(QuotaWorkspaceLoader, lifecycleOptions);

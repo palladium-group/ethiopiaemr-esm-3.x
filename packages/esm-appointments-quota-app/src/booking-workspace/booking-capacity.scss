@@ -1,0 +1,43 @@
+@use '@carbon/layout';
+@use '@carbon/type';
+
+.capacity {
+  margin: layout.$spacing-05;
+}
+
+.sectionTitle {
+  @include type.type-style('heading-compact-01');
+  margin-block-end: layout.$spacing-03;
+}
+
+.limitRow {
+  border: 1px solid var(--cds-border-subtle);
+  margin-block-end: layout.$spacing-03;
+  padding: layout.$spacing-04;
+}
+
+.limitHeader {
+  @include type.type-style('heading-compact-01');
+  margin-block-end: layout.$spacing-02;
+}
+
+.limitMeta {
+  @include type.type-style('body-compact-01');
+  color: var(--cds-text-secondary);
+}
+
+.levelOk {
+  border-inline-start: 4px solid var(--cds-support-success);
+}
+
+.levelWarn {
+  border-inline-start: 4px solid var(--cds-support-warning);
+}
+
+.levelFull {
+  border-inline-start: 4px solid var(--cds-support-error);
+}
+
+.levelNone {
+  border-inline-start: 4px solid var(--cds-border-subtle);
+}
