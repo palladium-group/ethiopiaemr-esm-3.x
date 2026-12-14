@@ -69,7 +69,7 @@ describe('all-day service hours', () => {
   };
   const date = new Date(2026, 11, 10);
 
-  it('creates an all-day visit as the configured 08:00–17:00 window', () => {
+  it('creates an all-day visit as that weekday’s 09:00–12:00 availability', () => {
     const created = resolveBookingWindow({
       date,
       time24: '09:00',
@@ -78,9 +78,21 @@ describe('all-day service hours', () => {
       service: hoursService,
     });
 
-    expect(created.start.format()).toBe('2026-12-10T08:00:00+03:00');
-    expect(created.end.format()).toBe('2026-12-10T17:00:00+03:00');
-    expect(isWithinServiceHours(hoursService, created.start, created.end, true)).toBe(true);
+    expect(created.start.format()).toBe('2026-12-10T09:00:00+03:00');
+    expect(created.end.format()).toBe('2026-12-10T12:00:00+03:00');
+    expect(isWithinServiceHours(hoursService, created.start, created.end)).toBe(true);
+  });
+
+  it('rejects an all-day booking on a closed day', () => {
+    const saturday = new Date(2026, 11, 12);
+    const created = resolveBookingWindow({
+      date: saturday,
+      time24: '09:00',
+      durationMinutes: 30,
+      allDay: true,
+      service: hoursService,
+    });
+
     expect(isWithinServiceHours(hoursService, created.start, created.end)).toBe(false);
   });
 
@@ -110,13 +122,14 @@ describe('recurring provider conflicts', () => {
   it('rejects the series when a later day overlaps the provider', () => {
     const start = facilityInstant(new Date(2026, 11, 10), '09:00');
     const end = start.add(30, 'minute');
-    const occurrences = recurringOccurrences({
+    const series = recurringOccurrences({
       start,
       end,
       patternEnd: facilityEndOfDay(new Date(2026, 11, 12)),
       type: 'DAY',
       period: 1,
     });
+    const occurrences = series.ok ? series.occurrences : [];
     const clash = firstProviderOverlap(
       [
         {
@@ -137,7 +150,7 @@ describe('recurring provider conflicts', () => {
 
   it('allows the series when the provider is free on every generated day', () => {
     const start = facilityInstant(new Date(2026, 11, 10), '09:00');
-    const occurrences = recurringOccurrences({
+    const series = recurringOccurrences({
       start,
       end: start.add(30, 'minute'),
       patternEnd: facilityEndOfDay(new Date(2026, 11, 17)),
@@ -145,12 +158,26 @@ describe('recurring provider conflicts', () => {
       period: 1,
       daysOfWeek: ['THURSDAY'],
     });
+    const occurrences = series.ok ? series.occurrences : [];
 
     expect(occurrences.map((occurrence) => occurrence.start.format('YYYY-MM-DD'))).toEqual([
       '2026-12-10',
       '2026-12-17',
     ]);
     expect(firstProviderOverlap([], 'provider-1', occurrences)).toBeNull();
+  });
+
+  it('refuses a series that continues past the dates that can be checked', () => {
+    const start = facilityInstant(new Date(2026, 0, 1), '09:00');
+    const series = recurringOccurrences({
+      start,
+      end: start.add(30, 'minute'),
+      patternEnd: facilityEndOfDay(new Date(2027, 5, 1)),
+      type: 'DAY',
+      period: 1,
+    });
+
+    expect(series.ok).toBe(false);
   });
 });
 

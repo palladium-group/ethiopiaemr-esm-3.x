@@ -12,10 +12,18 @@ const JAVA_DAY: Record<string, number> = {
   SATURDAY: 7,
 };
 
+/** A daily series longer than this is refused instead of saved with unchecked dates. */
+export const maxDailyOccurrences = 366;
+
+/** A weekly series longer than this many cycles is refused instead of saved with unchecked dates. */
+export const maxWeeklyCycles = 60;
+
 export interface Occurrence {
   start: Dayjs;
   end: Dayjs;
 }
+
+export type RecurringSeries = { ok: true; occurrences: Array<Occurrence> } | { ok: false; reason: 'too-long' };
 
 function addFacilityDays(instant: Dayjs, days: number): Dayjs {
   return instant.tz(facilityTimeZone).add(days, 'day');
@@ -32,7 +40,7 @@ export function recurringOccurrences(input: {
   type: 'DAY' | 'WEEK';
   period: number;
   daysOfWeek?: Array<string>;
-}): Array<Occurrence> {
+}): RecurringSeries {
   const period = input.period > 0 ? input.period : 1;
   if (input.type === 'WEEK') {
     return weeklyOccurrences(input.start, input.end, input.patternEnd, period, input.daysOfWeek ?? []);
@@ -40,15 +48,18 @@ export function recurringOccurrences(input: {
   return dailyOccurrences(input.start, input.end, input.patternEnd, period);
 }
 
-function dailyOccurrences(start: Dayjs, end: Dayjs, patternEnd: Dayjs, period: number): Array<Occurrence> {
+function dailyOccurrences(start: Dayjs, end: Dayjs, patternEnd: Dayjs, period: number): RecurringSeries {
   const length = end.diff(start);
   const occurrences: Array<Occurrence> = [];
   let cursor = start;
-  while (!cursor.isAfter(patternEnd) && occurrences.length < 366) {
+  while (!cursor.isAfter(patternEnd)) {
+    if (occurrences.length >= maxDailyOccurrences) {
+      return { ok: false, reason: 'too-long' };
+    }
     occurrences.push({ start: cursor, end: cursor.add(length, 'millisecond') });
     cursor = addFacilityDays(cursor, period);
   }
-  return occurrences;
+  return { ok: true, occurrences };
 }
 
 function weeklyOccurrences(
@@ -57,7 +68,7 @@ function weeklyOccurrences(
   patternEnd: Dayjs,
   period: number,
   daysOfWeek: Array<string>,
-): Array<Occurrence> {
+): RecurringSeries {
   const selected = daysOfWeek
     .map((day) => JAVA_DAY[day.toUpperCase()])
     .filter((day): day is number => day != null)
@@ -70,7 +81,10 @@ function weeklyOccurrences(
   const occurrences: Array<Occurrence> = [];
   let weekCursor = start;
   let weeks = 0;
-  while (!weekCursor.isAfter(patternEnd) && weeks < 60) {
+  while (!weekCursor.isAfter(patternEnd)) {
+    if (weeks >= maxWeeklyCycles) {
+      return { ok: false, reason: 'too-long' };
+    }
     const startDay = weekCursor.tz(facilityTimeZone).day() + 1;
     selected.forEach((dayCode) => {
       let daysToAdd = dayCode - startDay;
@@ -86,7 +100,10 @@ function weeklyOccurrences(
     weeks += 1;
   }
 
-  return occurrences.sort((left, right) => left.start.valueOf() - right.start.valueOf());
+  return {
+    ok: true,
+    occurrences: occurrences.sort((left, right) => left.start.valueOf() - right.start.valueOf()),
+  };
 }
 
 /** The first generated visit whose time overlaps another active appointment for this provider. */

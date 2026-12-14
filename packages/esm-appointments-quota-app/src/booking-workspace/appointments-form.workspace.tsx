@@ -444,7 +444,7 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
 
   const occurrencesFor = (data: AppointmentFormData, bookingWindow: ReturnType<typeof bookingWindowFor>) => {
     if (!data.formIsRecurringAppointment || !data.appointmentDateTime.recurringPatternEndDate) {
-      return [bookingWindow];
+      return { ok: true as const, occurrences: [bookingWindow] };
     }
     return recurringOccurrences({
       start: bookingWindow.start,
@@ -463,12 +463,22 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
     setIsSubmitting(true);
     const appointmentPayload = constructAppointmentPayload(data);
     const bookedService = servicesWithAvailability.find((service) => service.uuid === appointmentPayload.serviceUuid);
-    const occurrences = occurrencesFor(data, bookingWindowFor(data));
+    const series = occurrencesFor(data, bookingWindowFor(data));
+    if (!series.ok) {
+      setIsSubmitting(false);
+      showSnackbar({
+        isLowContrast: true,
+        kind: 'error',
+        title: t(
+          'seriesTooLong',
+          'This series is longer than the appointments that can be checked. Choose an earlier end date.',
+        ),
+      });
+      return;
+    }
+    const occurrences = series.occurrences;
     const outsideOccurrence = bookedService
-      ? occurrences.find(
-          (occurrence) =>
-            !isWithinServiceHours(bookedService, occurrence.start, occurrence.end, data.isAllDayAppointment),
-        )
+      ? occurrences.find((occurrence) => !isWithinServiceHours(bookedService, occurrence.start, occurrence.end))
       : undefined;
 
     let patientAlreadyBooked = false;

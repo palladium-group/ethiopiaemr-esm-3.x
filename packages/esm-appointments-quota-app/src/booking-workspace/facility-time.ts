@@ -1,6 +1,7 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
+import { DAYS_OF_WEEK } from '../constants';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -81,26 +82,80 @@ function clockHHmm(value: string | null | undefined, fallback: string): string {
   return `${hour.padStart(2, '0')}:${(minute ?? '00').padStart(2, '0')}`;
 }
 
-/** The service's configured hours on a calendar day. Missing bounds cover the whole day. */
-export function allDayBounds(
+interface DayAvailabilityService {
+  startTime?: string | null;
+  endTime?: string | null;
+  weeklyAvailability?: Array<{ dayOfWeek: string; startTime: string; endTime: string; voided?: boolean }>;
+}
+
+function minutesToClock(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+function clockToMinutes(value: string): number {
+  const [hour, minute] = value.split(':');
+  return Number(hour) * 60 + Number(minute || 0);
+}
+
+/**
+ * Hours the service is open on this calendar day.
+ * Weekly blocks win over the service start and end. A day with no block is closed.
+ */
+export function dayAvailabilityClock(
   date: Date,
-  service: { startTime?: string | null; endTime?: string | null } | null | undefined,
-): { start: Dayjs; end: Dayjs } {
+  service: DayAvailabilityService | null | undefined,
+): { start: string; end: string } | null {
+  const blocks = (service?.weeklyAvailability ?? []).filter((block) => !block.voided);
+  if (blocks.length === 0) {
+    return {
+      start: clockHHmm(service?.startTime, '00:00'),
+      end: clockHHmm(service?.endTime, '23:59'),
+    };
+  }
+
+  const dayBlocks = blocks.filter((block) => block.dayOfWeek === DAYS_OF_WEEK[date.getDay()]);
+  if (dayBlocks.length === 0) {
+    return null;
+  }
+
   return {
-    start: facilityInstant(date, clockHHmm(service?.startTime, '00:00')),
-    end: facilityInstant(date, clockHHmm(service?.endTime, '23:59')),
+    start: minutesToClock(Math.min(...dayBlocks.map((block) => clockToMinutes(block.startTime)))),
+    end: minutesToClock(Math.max(...dayBlocks.map((block) => clockToMinutes(block.endTime)))),
   };
 }
 
-/** True when the stored visit is the service day, or a legacy booking through 23:59. */
+/** The open hours on a calendar day. A closed day is a zero-length window so the hours check fails. */
+export function allDayBounds(
+  date: Date,
+  service: DayAvailabilityService | null | undefined,
+): { start: Dayjs; end: Dayjs } {
+  const window = dayAvailabilityClock(date, service);
+  if (!window) {
+    const closed = facilityInstant(date, '00:00');
+    return { start: closed, end: closed };
+  }
+
+  return {
+    start: facilityInstant(date, window.start),
+    end: facilityInstant(date, window.end),
+  };
+}
+
+/** True when the stored visit is that day's open hours, the service day, or a legacy booking through 23:59. */
 export function storedAppointmentIsAllDay(
   startMs: number,
   endMs: number,
-  service: { startTime?: string | null; endTime?: string | null } | null | undefined,
+  service: DayAvailabilityService | null | undefined,
 ): boolean {
   const startClock = facilityClockFromInstant(startMs);
   const bounds = allDayBounds(startClock.date, service);
-  if (dayjs(startMs).isSame(bounds.start, 'minute') && dayjs(endMs).isSame(bounds.end, 'minute')) {
+  const serviceDay = {
+    start: facilityInstant(startClock.date, clockHHmm(service?.startTime, '00:00')),
+    end: facilityInstant(startClock.date, clockHHmm(service?.endTime, '23:59')),
+  };
+  const matches = (start: Dayjs, end: Dayjs) =>
+    dayjs(startMs).isSame(start, 'minute') && dayjs(endMs).isSame(end, 'minute');
+  if (matches(bounds.start, bounds.end) || matches(serviceDay.start, serviceDay.end)) {
     return true;
   }
 
