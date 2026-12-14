@@ -3,6 +3,7 @@ import { configSchema, type PictConfig } from '../config-schema';
 import { createVisitForPatient, getCurrentVisitForPatient, invalidateVisitCache } from '../triage/triage.resource';
 import {
   buildRetestAppointmentTimes,
+  decideSameDayTest,
   getInconclusiveRetestDate,
   handlePictEncounterSaved,
   launchPictForm,
@@ -27,6 +28,7 @@ jest.mock('../triage/triage.resource', () => ({
 }));
 
 jest.mock('./pict.resource', () => ({
+  ...jest.requireActual('./pict.resource'),
   mutatePictWorklist: jest.fn(),
 }));
 
@@ -83,11 +85,77 @@ describe('buildRetestAppointmentTimes', () => {
   });
 });
 
+const referral = (concept: string, answer: string, at: string) => ({
+  resourceType: 'Observation' as const,
+  id: `${concept}-${at}`,
+  code: { coding: [{ code: concept }] },
+  effectiveDateTime: at,
+  valueCodeableConcept: { coding: [{ code: answer }] },
+});
+const eligibleOn = (at: string) => referral(pict.eligibilityConceptUuid, pict.eligibleAnswerConceptUuid, at);
+const wantsTestOn = (at: string) => referral(pict.wantsTestConceptUuid, pict.wantsTestYesAnswerConceptUuid, at);
+
+describe('decideSameDayTest', () => {
+  const testedAt = '2026-12-10T09:00:00Z';
+
+  it('is Yes when triage sent the patient on the test day', () => {
+    expect(
+      decideSameDayTest({ pict, testedAt, triageReferrals: [eligibleOn('2026-12-10T07:00:00Z')], previousTests: [] }),
+    ).toBe(pict.sameDayYesAnswerConceptUuid);
+  });
+
+  it('counts a "wants to test" answer like eligibility', () => {
+    expect(
+      decideSameDayTest({ pict, testedAt, triageReferrals: [wantsTestOn('2026-12-10T07:00:00Z')], previousTests: [] }),
+    ).toBe(pict.sameDayYesAnswerConceptUuid);
+  });
+
+  it('is No when triage sent the patient on an earlier day', () => {
+    expect(
+      decideSameDayTest({ pict, testedAt, triageReferrals: [eligibleOn('2026-12-08T07:00:00Z')], previousTests: [] }),
+    ).toBe(pict.sameDayNoAnswerConceptUuid);
+  });
+
+  it('is not recorded when triage did not send the patient', () => {
+    expect(decideSameDayTest({ pict, testedAt, triageReferrals: [], previousTests: [] })).toBeUndefined();
+    expect(
+      decideSameDayTest({
+        pict,
+        testedAt,
+        triageReferrals: [
+          referral(pict.eligibilityConceptUuid, '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '2026-12-10T07:00:00Z'),
+        ],
+        previousTests: [],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('ignores a referral already answered by an earlier test (e.g. a retest)', () => {
+    expect(
+      decideSameDayTest({
+        pict,
+        testedAt,
+        triageReferrals: [eligibleOn('2026-11-26T07:00:00Z')],
+        previousTests: [{ date: '2026-11-26T09:00:00Z' }],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('ignores referrals after the test', () => {
+    expect(
+      decideSameDayTest({ pict, testedAt, triageReferrals: [eligibleOn('2026-12-11T07:00:00Z')], previousTests: [] }),
+    ).toBeUndefined();
+  });
+});
+
 describe('handlePictEncounterSaved', () => {
   // "Today" is 10 Dec 2026, so the 24 Dec retest is in the future.
   beforeAll(() => jest.useFakeTimers({ now: new Date('2026-12-10T09:00:00Z'), advanceTimers: true }));
   afterAll(() => jest.useRealTimers());
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockOpenmrsFetch.mockReset();
+  });
 
   const retestAppointment = (uuid: string, status: string, start: string, serviceUuid?: string) => ({
     uuid,
@@ -96,17 +164,57 @@ describe('handlePictEncounterSaved', () => {
     service: { uuid: serviceUuid ?? pict.retestAppointmentServiceUuid },
   });
 
-  const statusChangeCalls = () => mockOpenmrsFetch.mock.calls.filter(([url]) => String(url).includes('/status-change'));
-  const bookingCalls = () => mockOpenmrsFetch.mock.calls.filter(([url]) => String(url).endsWith('/appointment'));
+  /** Answers each request by its URL; any handler may throw to simulate a failure. */
+  const serve = ({
+    appointments = [] as Array<unknown>,
+    referrals = [] as Array<unknown>,
+    statusChange = () => ({ data: {} }),
+    booking = () => ({ data: { uuid: 'new-appt' } }),
+    obsPost = () => ({ data: { uuid: 'obs-1' } }),
+  }: {
+    appointments?: Array<unknown>;
+    referrals?: Array<unknown>;
+    statusChange?: () => unknown;
+    booking?: () => unknown;
+    obsPost?: () => unknown;
+  } = {}) =>
+    mockOpenmrsFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/appointments/search')) {
+        return { data: appointments };
+      }
+      if (url.includes('/status-change')) {
+        return statusChange();
+      }
+      if (url.endsWith('/appointment')) {
+        return booking();
+      }
+      if (url.includes('/Observation?')) {
+        return { data: { entry: referrals.map((resource) => ({ resource })) } };
+      }
+      if (url.includes('/Encounter?')) {
+        return { data: { entry: [] } };
+      }
+      if (url.endsWith('/obs')) {
+        return obsPost();
+      }
+      throw new Error(`Unexpected request ${url}`);
+    });
+
+  const callsTo = (match: (url: string) => boolean) =>
+    mockOpenmrsFetch.mock.calls.filter(([url]) => match(String(url)));
+  const statusChangeCalls = () => callsTo((url) => url.includes('/status-change'));
+  const bookingCalls = () => callsTo((url) => url.endsWith('/appointment'));
+  const obsCalls = () => callsTo((url) => url.endsWith('/obs'));
+
+  const negativeEncounter = encounterWith(obs(pict.finalResultConceptUuid, { uuid: pict.negativeConceptUuid }));
 
   it('books a PICT retest appointment for an inconclusive result', async () => {
-    mockOpenmrsFetch.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: { uuid: 'appt-1' } });
+    serve();
 
     await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
 
-    expect(mockOpenmrsFetch).toHaveBeenCalledTimes(2);
-    const [url, request] = mockOpenmrsFetch.mock.calls[1];
-    expect(url).toContain('/appointment');
+    expect(bookingCalls()).toHaveLength(1);
+    const [, request] = bookingCalls()[0];
     expect(request.method).toBe('POST');
     expect(request.body).toEqual(
       expect.objectContaining({
@@ -123,8 +231,8 @@ describe('handlePictEncounterSaved', () => {
   });
 
   it('does not book a second appointment when a later one is already scheduled', async () => {
-    mockOpenmrsFetch.mockResolvedValueOnce({
-      data: [
+    serve({
+      appointments: [
         retestAppointment('old', 'Cancelled', '2026-11-20T08:30:00Z'),
         retestAppointment('appt-1', 'Scheduled', '2026-12-24T08:30:00Z'),
       ],
@@ -132,31 +240,24 @@ describe('handlePictEncounterSaved', () => {
 
     await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
 
-    expect(mockOpenmrsFetch).toHaveBeenCalledTimes(1);
+    expect(bookingCalls()).toHaveLength(0);
+    expect(statusChangeCalls()).toHaveLength(0);
     expect(mockShowSnackbar).toHaveBeenCalledWith(expect.objectContaining({ kind: 'info' }));
     expect(mutatePictWorklist).toHaveBeenCalled();
   });
 
   it('completes open retest appointments due today or earlier and leaves later ones', async () => {
-    mockOpenmrsFetch.mockImplementation(async (url: string) =>
-      url.includes('/appointments/search')
-        ? {
-            data: [
-              retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z'),
-              retestAppointment('missed', 'CheckedIn', '2026-11-26T05:30:00Z'),
-              retestAppointment('later', 'Scheduled', '2026-12-24T05:30:00Z'),
-              retestAppointment('done', 'Completed', '2026-11-12T05:30:00Z'),
-              retestAppointment('other-service', 'Scheduled', '2026-12-10T05:30:00Z', 'other-service-uuid'),
-            ],
-          }
-        : { data: {} },
-    );
-
-    await handlePictEncounterSaved({
-      encounter: encounterWith(obs(pict.finalResultConceptUuid, { uuid: pict.negativeConceptUuid })),
-      patientUuid: 'patient-1',
-      pict,
+    serve({
+      appointments: [
+        retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z'),
+        retestAppointment('missed', 'CheckedIn', '2026-11-26T05:30:00Z'),
+        retestAppointment('later', 'Scheduled', '2026-12-24T05:30:00Z'),
+        retestAppointment('done', 'Completed', '2026-11-12T05:30:00Z'),
+        retestAppointment('other-service', 'Scheduled', '2026-12-10T05:30:00Z', 'other-service-uuid'),
+      ],
     });
+
+    await handlePictEncounterSaved({ encounter: negativeEncounter, patientUuid: 'patient-1', pict });
 
     expect(statusChangeCalls().map(([url]) => url)).toEqual([
       expect.stringContaining('/appointments/today/status-change'),
@@ -166,33 +267,24 @@ describe('handlePictEncounterSaved', () => {
     expect(bookingCalls()).toHaveLength(0);
     expect(mockShowSnackbar).not.toHaveBeenCalled();
     expect(mutatePictWorklist).toHaveBeenCalled();
-    mockOpenmrsFetch.mockReset();
   });
 
   it("on the retest day, completes today's appointment and books the next one for another inconclusive result", async () => {
-    mockOpenmrsFetch.mockImplementation(async (url: string) =>
-      url.includes('/appointments/search')
-        ? { data: [retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z')] }
-        : { data: { uuid: 'new-appt' } },
-    );
+    serve({ appointments: [retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z')] });
 
     await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
 
     expect(statusChangeCalls()).toHaveLength(1);
     expect(bookingCalls()).toHaveLength(1);
     expect(mockShowSnackbar).toHaveBeenCalledWith(expect.objectContaining({ kind: 'success' }));
-    mockOpenmrsFetch.mockReset();
   });
 
   it('warns when an appointment cannot be closed, and still books the retest', async () => {
-    mockOpenmrsFetch.mockImplementation(async (url: string) => {
-      if (url.includes('/appointments/search')) {
-        return { data: [retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z')] };
-      }
-      if (url.includes('/status-change')) {
+    serve({
+      appointments: [retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z')],
+      statusChange: () => {
         throw new Error('Not allowed');
-      }
-      return { data: { uuid: 'new-appt' } };
+      },
     });
 
     await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
@@ -201,10 +293,9 @@ describe('handlePictEncounterSaved', () => {
       expect.objectContaining({ kind: 'warning', title: 'Retest appointment not closed' }),
     );
     expect(bookingCalls()).toHaveLength(1);
-    mockOpenmrsFetch.mockReset();
   });
 
-  it('leaves appointments alone when no result was recorded (e.g. consent declined)', async () => {
+  it('leaves everything alone when no result was recorded (e.g. consent declined)', async () => {
     await handlePictEncounterSaved({
       encounter: encounterWith(obs(pict.consentConceptUuid, { uuid: pict.consentDeclinedAnswerConceptUuid })),
       patientUuid: 'patient-1',
@@ -217,7 +308,11 @@ describe('handlePictEncounterSaved', () => {
   });
 
   it('tells the user to book the appointment manually when booking fails', async () => {
-    mockOpenmrsFetch.mockResolvedValueOnce({ data: [] }).mockRejectedValueOnce(new Error('Server error'));
+    serve({
+      booking: () => {
+        throw new Error('Server error');
+      },
+    });
 
     await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
 
@@ -225,6 +320,58 @@ describe('handlePictEncounterSaved', () => {
       expect.objectContaining({ kind: 'error', title: 'Retest appointment was not booked' }),
     );
     expect(mutatePictWorklist).toHaveBeenCalled();
+  });
+
+  it('saves "test done on the same day" from the triage referral', async () => {
+    serve({ referrals: [eligibleOn('2026-12-08T07:00:00Z')] });
+    const encounter = {
+      ...negativeEncounter,
+      encounterDatetime: '2026-12-10T09:00:00.000+0000',
+    } as unknown as Encounter;
+
+    await handlePictEncounterSaved({ encounter, patientUuid: 'patient-1', pict });
+
+    expect(obsCalls()).toHaveLength(1);
+    expect(obsCalls()[0][1].body).toEqual({
+      person: 'patient-1',
+      encounter: 'enc-1',
+      concept: pict.sameDayTestConceptUuid,
+      value: pict.sameDayNoAnswerConceptUuid,
+      obsDatetime: '2026-12-10T09:00:00.000+0000',
+    });
+  });
+
+  it('does not save "test done on the same day" when triage did not send the patient, or it is already saved', async () => {
+    serve();
+    await handlePictEncounterSaved({ encounter: negativeEncounter, patientUuid: 'patient-1', pict });
+    expect(obsCalls()).toHaveLength(0);
+
+    serve({ referrals: [eligibleOn('2026-12-10T07:00:00Z')] });
+    await handlePictEncounterSaved({
+      encounter: encounterWith(
+        obs(pict.finalResultConceptUuid, { uuid: pict.negativeConceptUuid }),
+        obs(pict.sameDayTestConceptUuid, { uuid: pict.sameDayYesAnswerConceptUuid }),
+      ),
+      patientUuid: 'patient-1',
+      pict,
+    });
+    expect(obsCalls()).toHaveLength(0);
+  });
+
+  it('warns when "test done on the same day" cannot be saved, and still handles appointments', async () => {
+    serve({
+      referrals: [eligibleOn('2026-12-10T07:00:00Z')],
+      obsPost: () => {
+        throw new Error('Server error');
+      },
+    });
+
+    await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
+
+    expect(mockShowSnackbar).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'warning', title: 'Same-day testing not recorded' }),
+    );
+    expect(bookingCalls()).toHaveLength(1);
   });
 });
 

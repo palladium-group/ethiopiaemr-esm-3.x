@@ -1,12 +1,14 @@
 import { configSchema, type PictConfig } from '../config-schema';
 import {
   buildEligibleObservationsUrl,
+  buildPatientTriageReferralsUrl,
   buildPatientPictEncountersUrl,
   buildPatientPictHistory,
   buildPictEncountersUrl,
   buildPictWorklist,
   type FhirBundle,
   type RetestAppointment,
+  buildWantsTestObservationsUrl,
   startOfTodayIso,
 } from './pict.resource';
 
@@ -35,6 +37,12 @@ const eligibleObs = (id: string, patientUuid: string, at: string) => ({
   subject: { reference: `Patient/${patientUuid}` },
   effectiveDateTime: at,
   valueCodeableConcept: { coding: [{ code: pict.eligibleAnswerConceptUuid }] },
+});
+
+const wantsTestObs = (id: string, patientUuid: string, at: string) => ({
+  ...eligibleObs(id, patientUuid, at),
+  code: { coding: [{ code: pict.wantsTestConceptUuid }] },
+  valueCodeableConcept: { coding: [{ code: pict.wantsTestYesAnswerConceptUuid }] },
 });
 
 const pictEncounter = (id: string, patientUuid: string, start: string) => ({
@@ -79,10 +87,25 @@ describe('PICT worklist URLs', () => {
     );
   });
 
-  it('searches today’s PICT encounters with their observations', () => {
+  it('searches today’s "wants to test" answers with the patient included', () => {
+    const url = decodeURIComponent(buildWantsTestObservationsUrl(pict, '2026-12-10T00:00:00+03:00'));
+    expect(url).toContain(`/Observation?code=${pict.wantsTestConceptUuid}`);
+    expect(url).toContain(`value-concept=${pict.wantsTestYesAnswerConceptUuid}`);
+    expect(url).toContain('_include=Observation:patient');
+  });
+
+  it('searches today’s PICT encounters with their patients and observations', () => {
     const url = decodeURIComponent(buildPictEncountersUrl(pict, '2026-12-10T00:00:00+03:00'));
     expect(url).toContain(`/Encounter?type=${pict.encounterTypeUuid}`);
+    expect(url).toContain('_include=Encounter:patient');
     expect(url).toContain('_revinclude=Observation:encounter');
+  });
+
+  it('searches all triage referrals of one patient', () => {
+    const url = decodeURIComponent(buildPatientTriageReferralsUrl(pict, 'p1'));
+    expect(url).toContain('patient=p1');
+    expect(url).toContain(`code=${pict.eligibilityConceptUuid},${pict.wantsTestConceptUuid}`);
+    expect(url).not.toContain('date=');
   });
 
   it('starts today at local midnight', () => {
@@ -105,7 +128,8 @@ describe('buildPictWorklist', () => {
         identifier: 'MRN-1',
         gender: 'female',
         birthDate: '1990-05-01',
-        eligibleAt: '2026-12-10T08:00:00Z',
+        source: 'eligible',
+        triagedAt: '2026-12-10T08:00:00Z',
         status: 'pending',
       }),
     ]);
@@ -123,7 +147,7 @@ describe('buildPictWorklist', () => {
     });
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].eligibleAt).toBe('2026-12-10T10:00:00Z');
+    expect(rows[0].triagedAt).toBe('2026-12-10T10:00:00Z');
   });
 
   it.each([
@@ -208,14 +232,60 @@ describe('buildPictWorklist', () => {
     expect(rows[0]).toEqual(expect.objectContaining({ status: 'negative', pictEncounterUuid: 'late' }));
   });
 
-  it('ignores PICT encounters of patients who are not on the list', () => {
+  it('lists patients who are not eligible but want a test', () => {
+    const rows = buildPictWorklist({
+      pict,
+      wantsTestBundle: bundle(wantsTestObs('o1', 'p1', '2026-12-10T08:00:00Z'), patient('p1', 'Abebe', 'MRN-1')),
+      mrnIdentifierTypeUuid: MRN_TYPE,
+    });
+
+    expect(rows).toEqual([
+      expect.objectContaining({
+        patientUuid: 'p1',
+        name: 'Abebe',
+        identifier: 'MRN-1',
+        source: 'requested',
+        triagedAt: '2026-12-10T08:00:00Z',
+        status: 'pending',
+      }),
+    ]);
+  });
+
+  it('shows a patient with both triage answers once, as eligible', () => {
     const rows = buildPictWorklist({
       pict,
       eligibleBundle: bundle(eligibleObs('o1', 'p1', '2026-12-10T08:00:00Z'), patient('p1', 'A', 'M1')),
-      pictEncountersBundle: bundle(pictEncounter('e9', 'p9', '2026-12-10T09:00:00Z')),
+      wantsTestBundle: bundle(wantsTestObs('o2', 'p1', '2026-12-10T10:00:00Z'), patient('p1', 'A', 'M1')),
     });
 
-    expect(rows.map((row) => row.patientUuid)).toEqual(['p1']);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual(expect.objectContaining({ source: 'eligible', triagedAt: '2026-12-10T08:00:00Z' }));
+  });
+
+  it('adds patients tested today without being sent (walk-ins), so their form can be edited', () => {
+    const rows = buildPictWorklist({
+      pict,
+      eligibleBundle: bundle(eligibleObs('o1', 'p1', '2026-12-10T08:00:00Z'), patient('p1', 'A', 'M1')),
+      pictEncountersBundle: bundle(
+        pictEncounter('e9', 'p9', '2026-12-10T09:00:00Z'),
+        codedObs('e9', pict.finalResultConceptUuid, pict.negativeConceptUuid),
+        patient('p9', 'Walk In', 'MRN-9'),
+      ),
+      mrnIdentifierTypeUuid: MRN_TYPE,
+    });
+
+    const byPatient = Object.fromEntries(rows.map((row) => [row.patientUuid, row]));
+    expect(Object.keys(byPatient).sort()).toEqual(['p1', 'p9']);
+    expect(byPatient.p9).toEqual(
+      expect.objectContaining({
+        name: 'Walk In',
+        identifier: 'MRN-9',
+        source: 'walkIn',
+        status: 'negative',
+        pictEncounterUuid: 'e9',
+      }),
+    );
+    expect(byPatient.p9.triagedAt).toBeUndefined();
   });
 
   it('adds patients who have a PICT retest appointment today and ignores other appointments', () => {
@@ -249,16 +319,17 @@ describe('buildPictWorklist', () => {
 
     const byPatient = Object.fromEntries(rows.map((row) => [row.patientUuid, row]));
     expect(Object.keys(byPatient).sort()).toEqual(['p1', 'p5']);
-    expect(byPatient.p1.eligibleAt).toBe('2026-12-10T08:00:00Z');
+    expect(byPatient.p1).toEqual(expect.objectContaining({ source: 'eligible', triagedAt: '2026-12-10T08:00:00Z' }));
     expect(byPatient.p5).toEqual(
       expect.objectContaining({
         name: 'Retest Patient',
         identifier: 'MRN-5',
         birthDate: '1990-01-01',
+        source: 'retest',
         status: 'pending',
       }),
     );
-    expect(byPatient.p5.eligibleAt).toBeUndefined();
+    expect(byPatient.p5.triagedAt).toBeUndefined();
   });
 
   it('lists waiting patients first, then the most recently triaged', () => {

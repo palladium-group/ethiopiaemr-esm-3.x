@@ -16,6 +16,12 @@ jest.mock('@openmrs/esm-framework', () => ({
   formatTime: jest.fn(() => '09:15'),
   formatDate: jest.fn(() => '24-Dec-2026'),
   age: jest.fn(() => '36 yrs'),
+  ExtensionSlot: ({ name, state }: { name: string; state: { selectPatientAction: (uuid: string) => void } }) => (
+    <div data-testid={name}>
+      <button onClick={() => state.selectPatientAction('p2')}>Select patient p2</button>
+      <button onClick={() => state.selectPatientAction('p-new')}>Select new patient</button>
+    </div>
+  ),
 }));
 
 jest.mock('./pict.resource', () => ({
@@ -35,7 +41,8 @@ const row = (overrides: Partial<PictWorklistRow>): PictWorklistRow => ({
   identifier: 'MRN-1',
   gender: 'male',
   birthDate: '1990-01-01',
-  eligibleAt: '2026-12-10T09:15:00Z',
+  source: 'eligible',
+  triagedAt: '2026-12-10T09:15:00Z',
   status: 'pending',
   ...overrides,
 });
@@ -62,7 +69,8 @@ describe('PictDashboard', () => {
           patientUuid: 'p3',
           name: 'Retest Person',
           identifier: 'MRN-3',
-          eligibleAt: undefined,
+          source: 'retest',
+          triagedAt: undefined,
           status: 'inconclusive',
           retestDate: '2026-12-24',
           pictEncounterUuid: 'e3',
@@ -70,8 +78,17 @@ describe('PictDashboard', () => {
         row({
           patientUuid: 'p4',
           name: 'Pos Person',
+          source: 'requested',
           status: 'positive',
           pictEncounterUuid: 'e4',
+        }),
+        row({
+          patientUuid: 'p5',
+          name: 'Walk In',
+          source: 'walkIn',
+          triagedAt: undefined,
+          status: 'negative',
+          pictEncounterUuid: 'e5',
         }),
       ],
       isLoading: false,
@@ -80,15 +97,17 @@ describe('PictDashboard', () => {
     render(<PictDashboard />);
 
     expect(screen.getByRole('heading', { name: 'PICT Corner' })).toBeInTheDocument();
-    expect(screen.getByText('4 patients · 1 waiting · 3 tested')).toBeInTheDocument();
+    expect(screen.getByText('5 patients · 1 waiting · 4 tested')).toBeInTheDocument();
     expect(screen.getByText('Abebe Kebede')).toBeInTheDocument();
     expect(screen.getByText('Waiting')).toBeInTheDocument();
-    expect(screen.getByText('Negative')).toBeInTheDocument();
+    expect(screen.getAllByText('Negative')).toHaveLength(2);
     expect(screen.getByText('Inconclusive')).toBeInTheDocument();
     expect(screen.getByText('Retest on 24-Dec-2026')).toBeInTheDocument();
     expect(screen.getByText('Positive')).toBeInTheDocument();
-    expect(screen.getAllByText('Triage, 09:15')).toHaveLength(3);
+    expect(screen.getAllByText('Triage, 09:15')).toHaveLength(2);
+    expect(screen.getByText('Triage (wants test), 09:15')).toBeInTheDocument();
     expect(screen.getByText('Retest appointment')).toBeInTheDocument();
+    expect(screen.getByText('PICT corner (on request)')).toBeInTheDocument();
   });
 
   it('opens a new PICT form for a waiting patient and edits the existing one otherwise', async () => {
@@ -115,6 +134,32 @@ describe('PictDashboard', () => {
     );
   });
 
+  it('opens the PICT form for any patient found through patient search', async () => {
+    const user = userEvent.setup();
+    mockUsePictWorklist.mockReturnValue({
+      rows: [row({}), row({ patientUuid: 'p2', name: 'Sara', status: 'negative', pictEncounterUuid: 'e2' })],
+      isLoading: false,
+    });
+
+    render(<PictDashboard />);
+    expect(screen.getByTestId('patient-search-bar-slot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Select new patient' }));
+    expect(launchPictForm).toHaveBeenLastCalledWith({
+      patientUuid: 'p-new',
+      pict,
+      encounterUuid: undefined,
+      sessionLocationUuid: 'loc-1',
+      visitTypeUuid: 'outpatient-visit-type',
+    });
+
+    // A patient already tested today edits today's form instead of starting a second one.
+    await user.click(screen.getByRole('button', { name: 'Select patient p2' }));
+    expect(launchPictForm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ patientUuid: 'p2', encounterUuid: 'e2' }),
+    );
+  });
+
   it('filters by name or identifier', async () => {
     const user = userEvent.setup();
     mockUsePictWorklist.mockReturnValue({
@@ -129,12 +174,12 @@ describe('PictDashboard', () => {
     expect(screen.getByText('Sara Tesfaye')).toBeInTheDocument();
   });
 
-  it('shows an empty state when nobody is eligible today', () => {
+  it('shows an empty state when nobody was sent today', () => {
     mockUsePictWorklist.mockReturnValue({ rows: [], isLoading: false });
 
     render(<PictDashboard />);
 
-    expect(screen.getByText('No patients have been found eligible for HIV testing today.')).toBeInTheDocument();
+    expect(screen.getByText('No patients have been sent for HIV testing today.')).toBeInTheDocument();
   });
 
   it('shows an error when the list cannot be loaded', () => {

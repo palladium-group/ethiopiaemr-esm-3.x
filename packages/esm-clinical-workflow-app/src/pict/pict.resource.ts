@@ -10,6 +10,11 @@ const WORKLIST_REFRESH_MS = 30_000;
 
 export type PictStatus = 'pending' | 'inProgress' | 'declined' | 'negative' | 'positive' | 'inconclusive';
 export type PictResult = 'positive' | 'negative' | 'inconclusive';
+/**
+ * Why the patient is on the PICT list: found eligible at triage, not eligible but wanting a test (triage),
+ * a retest appointment today, or tested at the corner without being sent (found through patient search).
+ */
+export type PictSource = 'eligible' | 'requested' | 'retest' | 'walkIn';
 
 export interface PictWorklistRow {
   patientUuid: string;
@@ -17,8 +22,9 @@ export interface PictWorklistRow {
   identifier: string;
   gender?: string;
   birthDate?: string;
-  /** Time the patient was found eligible at triage today; undefined for retest-only rows. */
-  eligibleAt?: string;
+  source: PictSource;
+  /** Time triage sent the patient today; undefined for retest and walk-in rows. */
+  triagedAt?: string;
   status: PictStatus;
   pictEncounterUuid?: string;
   retestDate?: string;
@@ -82,10 +88,10 @@ export function startOfTodayIso(now: Date = new Date()): string {
   return dayjs(now).startOf('day').format('YYYY-MM-DDTHH:mm:ssZ');
 }
 
-export function buildEligibleObservationsUrl(pict: PictConfig, fromDate: string): string {
+function buildCodedObservationsUrl(conceptUuid: string, answerUuid: string, fromDate: string): string {
   const params = new URLSearchParams({
-    code: pict.eligibilityConceptUuid,
-    'value-concept': pict.eligibleAnswerConceptUuid,
+    code: conceptUuid,
+    'value-concept': answerUuid,
     date: `ge${fromDate}`,
     _include: 'Observation:patient',
     _count: String(FHIR_PAGE_SIZE),
@@ -93,10 +99,21 @@ export function buildEligibleObservationsUrl(pict: PictConfig, fromDate: string)
   return `${fhirBaseUrl}/Observation?${params.toString()}`;
 }
 
+/** Triage observations "Eligible for HIV testing" since `fromDate`, with their patients. */
+export function buildEligibleObservationsUrl(pict: PictConfig, fromDate: string): string {
+  return buildCodedObservationsUrl(pict.eligibilityConceptUuid, pict.eligibleAnswerConceptUuid, fromDate);
+}
+
+/** Triage observations "Want to test for HIV? Yes" since `fromDate`, with their patients. */
+export function buildWantsTestObservationsUrl(pict: PictConfig, fromDate: string): string {
+  return buildCodedObservationsUrl(pict.wantsTestConceptUuid, pict.wantsTestYesAnswerConceptUuid, fromDate);
+}
+
 export function buildPictEncountersUrl(pict: PictConfig, fromDate: string): string {
   const params = new URLSearchParams({
     type: pict.encounterTypeUuid,
     date: `ge${fromDate}`,
+    _include: 'Encounter:patient',
     _revinclude: 'Observation:encounter',
     _count: String(FHIR_PAGE_SIZE),
   });
@@ -115,15 +132,29 @@ export function buildPatientPictEncountersUrl(pict: PictConfig, patientUuid: str
   return `${fhirBaseUrl}/Encounter?${params.toString()}`;
 }
 
+/** The patient's triage answers that send them to the PICT corner (eligible, or wanting a test), any date. */
+export function buildPatientTriageReferralsUrl(pict: PictConfig, patientUuid: string): string {
+  const params = new URLSearchParams({
+    patient: patientUuid,
+    code: [pict.eligibilityConceptUuid, pict.wantsTestConceptUuid].join(','),
+    _sort: '-date',
+    _count: String(FHIR_PAGE_SIZE),
+  });
+  return `${fhirBaseUrl}/Observation?${params.toString()}`;
+}
+
 /* ---------- Pure helpers ---------- */
 
 const referenceId = (ref?: FhirReference) => ref?.reference?.split('/').pop();
 
 /** OpenMRS FHIR puts the concept uuid in a coding without a system. */
-const hasConcept = (codings: Array<FhirCoding> | undefined, conceptUuid: string) =>
+export const hasConcept = (codings: Array<FhirCoding> | undefined, conceptUuid: string) =>
   Boolean(codings?.some((coding) => !coding.system && coding.code === conceptUuid));
 
-const resourcesOfType = <T extends { resourceType: string }>(bundle: FhirBundle | undefined, type: string): Array<T> =>
+export const resourcesOfType = <T extends { resourceType: string }>(
+  bundle: FhirBundle | undefined,
+  type: string,
+): Array<T> =>
   (bundle?.entry ?? []).map((entry) => entry.resource).filter((r) => r?.resourceType === type) as unknown as Array<T>;
 
 function patientName(patient?: FhirPatient): string {
@@ -216,18 +247,23 @@ export function buildPatientPictHistory(pict: PictConfig, bundle?: FhirBundle): 
 const isLater = (a?: string, b?: string) => dayjs(a ?? 0).isAfter(dayjs(b ?? 0));
 
 /**
- * Builds the PICT worklist: patients found eligible at triage today, plus patients with a
- * PICT retest appointment today, each with the status of their latest PICT encounter today.
+ * Builds the PICT worklist for today:
+ * - patients triage found eligible, or not eligible but wanting a test;
+ * - patients with a PICT retest appointment;
+ * - patients tested at the corner without being sent (walk-ins), so their form can still be edited;
+ * each with the status of their latest PICT encounter today.
  */
 export function buildPictWorklist({
   pict,
   eligibleBundle,
+  wantsTestBundle,
   pictEncountersBundle,
   retestAppointments,
   mrnIdentifierTypeUuid,
 }: {
   pict: PictConfig;
   eligibleBundle?: FhirBundle;
+  wantsTestBundle?: FhirBundle;
   pictEncountersBundle?: FhirBundle;
   retestAppointments?: Array<RetestAppointment>;
   mrnIdentifierTypeUuid?: string;
@@ -235,32 +271,45 @@ export function buildPictWorklist({
   const rows = new Map<string, PictWorklistRow>();
 
   const patients = new Map(
-    resourcesOfType<FhirPatient>(eligibleBundle, 'Patient').map((patient) => [patient.id, patient]),
+    [eligibleBundle, wantsTestBundle, pictEncountersBundle]
+      .flatMap((bundle) => resourcesOfType<FhirPatient>(bundle, 'Patient'))
+      .map((patient) => [patient.id, patient]),
   );
 
-  for (const obs of resourcesOfType<FhirObservation>(eligibleBundle, 'Observation')) {
-    const patientUuid = referenceId(obs.subject);
-    if (!patientUuid) {
-      continue;
-    }
-    const eligibleAt = obs.effectiveDateTime ?? obs.issued;
-    const existing = rows.get(patientUuid);
-    if (existing) {
-      if (isLater(eligibleAt, existing.eligibleAt)) {
-        existing.eligibleAt = eligibleAt;
-      }
-      continue;
-    }
+  const rowFromPatient = (patientUuid: string, source: PictSource): PictWorklistRow => {
     const patient = patients.get(patientUuid);
-    rows.set(patientUuid, {
+    return {
       patientUuid,
       name: patientName(patient),
       identifier: patientIdentifier(patient, mrnIdentifierTypeUuid),
       gender: patient?.gender,
       birthDate: patient?.birthDate,
-      eligibleAt,
+      source,
       status: 'pending',
-    });
+    };
+  };
+
+  // Eligible first, so a patient with both answers today is shown as eligible.
+  const triageSources: Array<[FhirBundle | undefined, PictSource]> = [
+    [eligibleBundle, 'eligible'],
+    [wantsTestBundle, 'requested'],
+  ];
+  for (const [bundle, source] of triageSources) {
+    for (const obs of resourcesOfType<FhirObservation>(bundle, 'Observation')) {
+      const patientUuid = referenceId(obs.subject);
+      if (!patientUuid) {
+        continue;
+      }
+      const triagedAt = obs.effectiveDateTime ?? obs.issued;
+      const existing = rows.get(patientUuid);
+      if (existing) {
+        if (existing.source === source && isLater(triagedAt, existing.triagedAt)) {
+          existing.triagedAt = triagedAt;
+        }
+        continue;
+      }
+      rows.set(patientUuid, { ...rowFromPatient(patientUuid, source), triagedAt });
+    }
   }
 
   for (const appointment of retestAppointments ?? []) {
@@ -282,6 +331,7 @@ export function buildPictWorklist({
       identifier: appointment.patient?.identifier ?? '',
       gender: appointment.patient?.gender,
       birthDate: birthDate == null ? undefined : dayjs(birthDate).format('YYYY-MM-DD'),
+      source: 'retest',
       status: 'pending',
     });
   }
@@ -297,8 +347,11 @@ export function buildPictWorklist({
   const latestByPatient = new Map<string, PictEncounterSummary>();
   for (const encounter of resourcesOfType<FhirEncounter>(pictEncountersBundle, 'Encounter')) {
     const patientUuid = referenceId(encounter.subject);
-    if (!patientUuid || !rows.has(patientUuid)) {
+    if (!patientUuid) {
       continue;
+    }
+    if (!rows.has(patientUuid)) {
+      rows.set(patientUuid, rowFromPatient(patientUuid, 'walkIn'));
     }
     const summary = summarizePictEncounter(pict, encounter, observationsByEncounter.get(encounter.id) ?? []);
     const current = latestByPatient.get(patientUuid);
@@ -319,7 +372,7 @@ export function buildPictWorklist({
     if ((a.status === 'pending') !== (b.status === 'pending')) {
       return a.status === 'pending' ? -1 : 1;
     }
-    return dayjs(b.eligibleAt ?? 0).valueOf() - dayjs(a.eligibleAt ?? 0).valueOf();
+    return dayjs(b.triagedAt ?? 0).valueOf() - dayjs(a.triagedAt ?? 0).valueOf();
   });
 }
 
@@ -346,6 +399,7 @@ export function usePictWorklist() {
   // Triage keeps adding patients while the PICT page is open, so poll.
   const options = { refreshInterval: WORKLIST_REFRESH_MS };
   const eligible = useSWR(buildEligibleObservationsUrl(pict, fromDate), fetchBundle, options);
+  const wantsTest = useSWR(buildWantsTestObservationsUrl(pict, fromDate), fetchBundle, options);
   const encounters = useSWR(buildPictEncountersUrl(pict, fromDate), fetchBundle, options);
   const appointments = useSWR<Array<RetestAppointment>>(
     [RETEST_APPOINTMENTS_KEY, fromDate],
@@ -356,6 +410,7 @@ export function usePictWorklist() {
   const rows = buildPictWorklist({
     pict,
     eligibleBundle: eligible.data,
+    wantsTestBundle: wantsTest.data,
     pictEncountersBundle: encounters.data,
     retestAppointments: appointments.data,
     mrnIdentifierTypeUuid,
@@ -363,9 +418,9 @@ export function usePictWorklist() {
 
   return {
     rows,
-    isLoading: eligible.isLoading || encounters.isLoading || appointments.isLoading,
+    isLoading: eligible.isLoading || wantsTest.isLoading || encounters.isLoading || appointments.isLoading,
     // A failed appointment search only hides retest-only rows; the list is still usable.
-    error: eligible.error ?? encounters.error,
+    error: eligible.error ?? wantsTest.error ?? encounters.error,
     appointmentsError: appointments.error,
   };
 }
@@ -385,7 +440,9 @@ export function mutatePictWorklist(pict: PictConfig) {
     (key) =>
       (typeof key === 'string' &&
         key.startsWith(fhirBaseUrl) &&
-        (key.includes(pict.encounterTypeUuid) || key.includes(pict.eligibilityConceptUuid))) ||
+        [pict.encounterTypeUuid, pict.eligibilityConceptUuid, pict.wantsTestConceptUuid].some((uuid) =>
+          key.includes(uuid),
+        )) ||
       (Array.isArray(key) && key[0] === RETEST_APPOINTMENTS_KEY),
   );
 }

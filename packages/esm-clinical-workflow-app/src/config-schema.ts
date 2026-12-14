@@ -474,6 +474,33 @@ export const configSchema = {
       _description: 'Answer to the eligibility question meaning the patient is eligible.',
       _default: '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     },
+    wantsTestConceptUuid: {
+      _type: Type.UUID,
+      _description:
+        'Triage question "Want to test for HIV?", asked when the patient is not eligible. Patients answered Yes today are listed on the PICT page too.',
+      _default: 'ac618c2e-3c29-44c6-b993-7cf4bac618ab',
+    },
+    wantsTestYesAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Answer to the "Want to test for HIV?" question meaning the patient wants a test.',
+      _default: '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    sameDayTestConceptUuid: {
+      _type: Type.UUID,
+      _description:
+        '"HIV test done on the same day" observation, saved automatically with a PICT result: Yes when triage sent the patient on the day of the test, No when it was on an earlier day. Not saved for patients triage did not send.',
+      _default: '53a77c6e-02bb-51ac-8f09-5265c3929ca7',
+    },
+    sameDayYesAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Yes answer of the same-day question.',
+      _default: '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    sameDayNoAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'No answer of the same-day question.',
+      _default: '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
     consentConceptUuid: {
       _type: Type.UUID,
       _description: 'PICT form question "Informed consent for HIV testing given?".',
@@ -534,6 +561,11 @@ export interface PictConfig {
   encounterTypeUuid: string;
   eligibilityConceptUuid: string;
   eligibleAnswerConceptUuid: string;
+  wantsTestConceptUuid: string;
+  wantsTestYesAnswerConceptUuid: string;
+  sameDayTestConceptUuid: string;
+  sameDayYesAnswerConceptUuid: string;
+  sameDayNoAnswerConceptUuid: string;
   consentConceptUuid: string;
   consentDeclinedAnswerConceptUuid: string;
   finalResultConceptUuid: string;

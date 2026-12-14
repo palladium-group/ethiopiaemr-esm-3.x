@@ -58,6 +58,7 @@
       "component": "pictDashboardLink",
       "slot": "homepage-dashboard-slot",
       "order": 6,
+      "privileges": "ethiopiaemr: PICT: View PICT Corner",
       "meta": {
         "name": "pict",
         "title": "PICT Corner",
@@ -69,6 +70,7 @@
       "name": "pict-dashboard",
       "component": "pictDashboard",
       "slot": "pict-dashboard-slot",
+      "privileges": "ethiopiaemr: PICT: View PICT Corner",
       "online": true,
       "offline": false
     },

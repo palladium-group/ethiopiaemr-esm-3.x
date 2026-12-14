@@ -14,7 +14,17 @@ import type { PictConfig } from '../config-schema';
 import { moduleName } from '../constants';
 import { createVisitForPatient, getCurrentVisitForPatient, invalidateVisitCache } from '../triage/triage.resource';
 import { launchClinicalWorkflowFormWorkspace } from '../triage/useStartVisitAndLaunchTriageForm';
-import { mutatePictWorklist } from './pict.resource';
+import {
+  buildPatientPictEncountersUrl,
+  buildPatientPictHistory,
+  buildPatientTriageReferralsUrl,
+  type FhirBundle,
+  type FhirObservation,
+  hasConcept,
+  mutatePictWorklist,
+  type PatientPictHistoryEntry,
+  resourcesOfType,
+} from './pict.resource';
 
 type ObsLike = {
   voided?: boolean;
@@ -105,7 +115,91 @@ async function completeAppointments(appointments: Array<AppointmentSummary>): Pr
 }
 
 /**
+ * Answer of "HIV test done on the same day" for a test done at `testedAt`:
+ * - looks at the triage answers that sent the patient to PICT (eligible, or wanting a test), on or before the
+ *   test day and after the patient's previous PICT test, so an old referral already answered by a test is ignored;
+ * - Yes when the latest of them is on the test day, No when it is on an earlier day;
+ * - undefined when triage did not send the patient (e.g. tested on request at the corner, or a retest).
+ */
+export function decideSameDayTest({
+  pict,
+  testedAt,
+  triageReferrals,
+  previousTests,
+}: {
+  pict: PictConfig;
+  testedAt: string;
+  triageReferrals: Array<FhirObservation>;
+  previousTests: Array<Pick<PatientPictHistoryEntry, 'date'>>;
+}): string | undefined {
+  const testDay = dayjs(testedAt);
+  const lastPreviousTest = previousTests
+    .map((test) => dayjs(test.date))
+    .filter((date) => date.isValid() && date.isBefore(testDay))
+    .sort((a, b) => b.valueOf() - a.valueOf())[0];
+
+  const referralDates = triageReferrals
+    .filter(
+      (obs) =>
+        (hasConcept(obs.code?.coding, pict.eligibilityConceptUuid) &&
+          hasConcept(obs.valueCodeableConcept?.coding, pict.eligibleAnswerConceptUuid)) ||
+        (hasConcept(obs.code?.coding, pict.wantsTestConceptUuid) &&
+          hasConcept(obs.valueCodeableConcept?.coding, pict.wantsTestYesAnswerConceptUuid)),
+    )
+    .map((obs) => dayjs(obs.effectiveDateTime ?? obs.issued))
+    .filter(
+      (date) =>
+        date.isValid() && !date.isAfter(testDay.endOf('day')) && (!lastPreviousTest || date.isAfter(lastPreviousTest)),
+    )
+    .sort((a, b) => b.valueOf() - a.valueOf());
+
+  if (referralDates.length === 0) {
+    return undefined;
+  }
+  return referralDates[0].isSame(testDay, 'day') ? pict.sameDayYesAnswerConceptUuid : pict.sameDayNoAnswerConceptUuid;
+}
+
+const fetchBundle = async (url: string) => (await openmrsFetch<FhirBundle>(url)).data;
+
+/** Saves "HIV test done on the same day" on a PICT encounter that has a result, unless it is already there. */
+async function recordSameDayTest(encounter: Encounter, patientUuid: string, pict: PictConfig): Promise<void> {
+  if (!pict.sameDayTestConceptUuid || findObs(encounter, pict.sameDayTestConceptUuid)) {
+    return;
+  }
+  const testedAt = encounter.encounterDatetime ?? dayjs().toISOString();
+  const [referrals, pictEncounters] = await Promise.all([
+    fetchBundle(buildPatientTriageReferralsUrl(pict, patientUuid)),
+    fetchBundle(buildPatientPictEncountersUrl(pict, patientUuid)),
+  ]);
+  const previousTests = buildPatientPictHistory(pict, pictEncounters).filter(
+    (entry) =>
+      entry.encounterUuid !== encounter.uuid && ['positive', 'negative', 'inconclusive'].includes(entry.status),
+  );
+  const answer = decideSameDayTest({
+    pict,
+    testedAt,
+    triageReferrals: resourcesOfType<FhirObservation>(referrals, 'Observation'),
+    previousTests,
+  });
+  if (!answer) {
+    return;
+  }
+  await openmrsFetch(`${restBaseUrl}/obs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: {
+      person: patientUuid,
+      encounter: encounter.uuid,
+      concept: pict.sameDayTestConceptUuid,
+      value: answer,
+      obsDatetime: testedAt,
+    },
+  });
+}
+
+/**
  * After the PICT form is saved:
+ * - when a result is recorded, saves whether the test was done on the day triage sent the patient;
  * - when a result is recorded, marks the patient's open PICT Retest appointments due today or earlier
  *   as Completed (the retest has been done, even if the patient came late);
  * - for an inconclusive result, books the next PICT Retest appointment unless a later one is already booked;
@@ -122,8 +216,28 @@ export async function handlePictEncounterSaved({
   pict: PictConfig;
   locationUuid?: string;
 }): Promise<void> {
+  if (!hasFinalResult(encounter, pict)) {
+    mutatePictWorklist(pict);
+    return;
+  }
+
   try {
-    if (!pict.retestAppointmentServiceUuid || !hasFinalResult(encounter, pict)) {
+    await recordSameDayTest(encounter, patientUuid, pict);
+  } catch {
+    showSnackbar({
+      kind: 'warning',
+      isLowContrast: true,
+      title: translateFrom(moduleName, 'pictSameDayNotSaved', 'Same-day testing not recorded'),
+      subtitle: translateFrom(
+        moduleName,
+        'pictSameDayNotSavedDetail',
+        'The result is saved, but whether the test was done on the triage day could not be recorded.',
+      ),
+    });
+  }
+
+  try {
+    if (!pict.retestAppointmentServiceUuid) {
       return;
     }
 

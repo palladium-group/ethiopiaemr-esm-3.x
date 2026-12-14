@@ -19,6 +19,7 @@ import { Edit, Launch } from '@carbon/react/icons';
 import {
   age,
   ConfigurableLink,
+  ExtensionSlot,
   formatTime,
   isDesktop,
   LaboratoryPictogram,
@@ -29,7 +30,7 @@ import {
 } from '@openmrs/esm-framework';
 import type { ClinicalWorkflowConfig } from '../config-schema';
 import { launchPictForm } from './pict-form';
-import { usePictWorklist } from './pict.resource';
+import { type PictWorklistRow, usePictWorklist } from './pict.resource';
 import PictStatusTag from './pict-status-tag.component';
 import styles from './pict-dashboard.scss';
 
@@ -45,6 +46,20 @@ function genderLabel(t: TFunction, gender?: string): string {
       return t('female', 'Female');
     default:
       return gender ?? '';
+  }
+}
+
+function sentFromLabel(t: TFunction, row: PictWorklistRow): string {
+  const time = row.triagedAt ? formatTime(new Date(row.triagedAt)) : '';
+  switch (row.source) {
+    case 'eligible':
+      return t('pictTriageAt', 'Triage, {{time}}', { time });
+    case 'requested':
+      return t('pictTriageRequestedAt', 'Triage (wants test), {{time}}', { time });
+    case 'retest':
+      return t('pictRetestAppointment', 'Retest appointment');
+    default:
+      return t('pictWalkIn', 'PICT corner (on request)');
   }
 }
 
@@ -85,6 +100,19 @@ const PictDashboard: React.FC = () => {
     { key: 'action', header: '' },
   ];
 
+  const openPictForm = (patientUuid: string, encounterUuid?: string) =>
+    launchPictForm({
+      patientUuid,
+      pict,
+      encounterUuid,
+      sessionLocationUuid: sessionLocation?.uuid,
+      visitTypeUuid,
+    });
+
+  // A patient found through search who is already on today's list opens today's PICT form, if there is one.
+  const openPictFormForSearchedPatient = (patientUuid: string) =>
+    openPictForm(patientUuid, rows.find((row) => row.patientUuid === patientUuid)?.pictEncounterUuid);
+
   const tableRows = filteredRows.map((row) => ({
     id: row.patientUuid,
     name: (
@@ -95,24 +123,14 @@ const PictDashboard: React.FC = () => {
     identifier: row.identifier || '--',
     ageGender:
       [row.birthDate ? age(row.birthDate) : null, genderLabel(t, row.gender)].filter(Boolean).join(' · ') || '--',
-    reason: row.eligibleAt
-      ? t('pictTriageAt', 'Triage, {{time}}', { time: formatTime(new Date(row.eligibleAt)) })
-      : t('pictRetestAppointment', 'Retest appointment'),
+    reason: sentFromLabel(t, row),
     status: <PictStatusTag status={row.status} retestDate={row.retestDate} />,
     action: (
       <Button
         kind={row.pictEncounterUuid ? 'ghost' : 'tertiary'}
         size="sm"
         renderIcon={row.pictEncounterUuid ? Edit : Launch}
-        onClick={() =>
-          launchPictForm({
-            patientUuid: row.patientUuid,
-            pict,
-            encounterUuid: row.pictEncounterUuid,
-            sessionLocationUuid: sessionLocation?.uuid,
-            visitTypeUuid,
-          })
-        }>
+        onClick={() => openPictForm(row.patientUuid, row.pictEncounterUuid)}>
         {row.pictEncounterUuid ? t('pictEditForm', 'Edit PICT form') : t('pictFillForm', 'Fill PICT form')}
       </Button>
     ),
@@ -127,8 +145,18 @@ const PictDashboard: React.FC = () => {
       />
 
       <div className={styles.content}>
+        <div className={styles.patientSearch}>
+          <ExtensionSlot
+            name="patient-search-bar-slot"
+            state={{
+              selectPatientAction: openPictFormForSearchedPatient,
+              buttonProps: { kind: 'secondary' },
+            }}
+          />
+        </div>
+
         <div className={styles.tableHeader}>
-          <h4>{t('pictTodaysPatients', "Today's patients eligible for HIV testing")}</h4>
+          <h4>{t('pictTodaysPatientsList', "Today's patients for HIV testing")}</h4>
           {!isLoading && !error && (
             <p className={styles.summary}>
               {t('pictSummary', '{{total}} patients · {{waiting}} waiting · {{tested}} tested', counts)}
@@ -167,7 +195,7 @@ const PictDashboard: React.FC = () => {
             {filteredRows.length === 0 ? (
               <p className={styles.emptyState}>
                 {rows.length === 0
-                  ? t('pictNoPatients', 'No patients have been found eligible for HIV testing today.')
+                  ? t('pictNoPatientsToday', 'No patients have been sent for HIV testing today.')
                   : t('pictNoMatches', 'No patients match your search.')}
               </p>
             ) : (
