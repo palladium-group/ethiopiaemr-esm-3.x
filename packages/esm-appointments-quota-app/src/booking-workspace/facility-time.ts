@@ -40,6 +40,74 @@ export function isBeforeFacilityToday(date: Date): boolean {
   return facilityStartOfDay(date).isBefore(dayjs().tz(facilityTimeZone).startOf('day'));
 }
 
+export interface FacilityClock {
+  /** A Date whose local calendar day is the Ethiopia calendar day. */
+  date: Date;
+  /** 12-hour clock, hh:mm. */
+  time12: string;
+  meridiem: 'AM' | 'PM';
+}
+
+/**
+ * The Ethiopia wall clock for an instant. Saving that clock through facilityInstant
+ * returns the same instant, including when the browser zone is UTC.
+ */
+export function facilityClockFromInstant(instant: Date | number | string): FacilityClock {
+  const zoned = dayjs(instant).tz(facilityTimeZone);
+  const hour24 = zoned.hour();
+
+  return {
+    date: new Date(zoned.year(), zoned.month(), zoned.date()),
+    time12: `${String(hour24 % 12 || 12).padStart(2, '0')}:${String(zoned.minute()).padStart(2, '0')}`,
+    meridiem: hour24 >= 12 ? 'PM' : 'AM',
+  };
+}
+
+export function facilityClockNow(): FacilityClock {
+  return facilityClockFromInstant(new Date());
+}
+
+/** YYYY-MM-DD from the appointments calendar, as a local calendar date. */
+export function localDateFromIsoDay(isoDay: string): Date {
+  const [year, month, day] = isoDay.split('-').map((part) => Number(part));
+  return new Date(year, (month || 1) - 1, day || 1);
+}
+
+function clockHHmm(value: string | null | undefined, fallback: string): string {
+  if (!value) {
+    return fallback;
+  }
+  const [hour, minute] = value.split(':');
+  return `${hour.padStart(2, '0')}:${(minute ?? '00').padStart(2, '0')}`;
+}
+
+/** The service's configured hours on a calendar day. Missing bounds cover the whole day. */
+export function allDayBounds(
+  date: Date,
+  service: { startTime?: string | null; endTime?: string | null } | null | undefined,
+): { start: Dayjs; end: Dayjs } {
+  return {
+    start: facilityInstant(date, clockHHmm(service?.startTime, '00:00')),
+    end: facilityInstant(date, clockHHmm(service?.endTime, '23:59')),
+  };
+}
+
+/** True when the stored visit is the service day, or a legacy booking through 23:59. */
+export function storedAppointmentIsAllDay(
+  startMs: number,
+  endMs: number,
+  service: { startTime?: string | null; endTime?: string | null } | null | undefined,
+): boolean {
+  const startClock = facilityClockFromInstant(startMs);
+  const bounds = allDayBounds(startClock.date, service);
+  if (dayjs(startMs).isSame(bounds.start, 'minute') && dayjs(endMs).isSame(bounds.end, 'minute')) {
+    return true;
+  }
+
+  const endClock = facilityClockFromInstant(endMs);
+  return endClock.time12 === '11:59' && endClock.meridiem === 'PM';
+}
+
 export type PastAppointmentIssue = 'day' | 'time';
 
 /**

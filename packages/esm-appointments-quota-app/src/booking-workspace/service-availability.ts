@@ -20,7 +20,7 @@ function containsClock(startMinutes: number, endMinutes: number, windowStart: nu
  * for that weekday, or inside the service start and end when the service has no blocks.
  * Compared in Ethiopia wall-clock time, not the UTC server clock.
  */
-export function isWithinServiceHours(service: AppointmentService, start: Dayjs, end: Dayjs): boolean {
+export function isWithinServiceHours(service: AppointmentService, start: Dayjs, end: Dayjs, allDay = false): boolean {
   const startInFacility = start.tz(facilityTimeZone);
   const endInFacility = end.tz(facilityTimeZone);
 
@@ -33,7 +33,8 @@ export function isWithinServiceHours(service: AppointmentService, start: Dayjs, 
   const dayOfWeek = DAYS_OF_WEEK[startInFacility.day()];
   const blocks = (service.weeklyAvailability ?? []).filter((block) => !block.voided);
 
-  if (blocks.length > 0) {
+  // An all-day visit is the service's configured hours, not one weekly block.
+  if (!allDay && blocks.length > 0) {
     const dayBlocks = blocks.filter((block) => block.dayOfWeek === dayOfWeek);
     return dayBlocks.some((block) =>
       containsClock(

@@ -2,7 +2,7 @@
  * Appointment booking workspace, copied from @openmrs/esm-appointments-app 11.1.0.
  * Ethiopia owns this copy so service capacity can be shown from the form state.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import {
   Controller,
@@ -59,14 +59,18 @@ import {
   searchProviderAppointments,
 } from './appointments-form.resource';
 import {
+  facilityClockFromInstant,
+  facilityClockNow,
   facilityEndOfDay,
-  facilityInstant,
   facilityStartOfDay,
   facilityToday,
   isBeforeFacilityToday,
+  localDateFromIsoDay,
   pastAppointmentIssue,
+  storedAppointmentIsAllDay,
 } from './facility-time';
-import { hasProviderTimeOverlap } from './provider-overlap';
+import { resolveBookingWindow } from './booking-window';
+import { firstProviderOverlap, recurringOccurrences } from './recurring-dates';
 import { isWithinServiceHours } from './service-availability';
 import { useAppointmentServicesFull } from '../api/quota.resource';
 import { to24HourTime } from './booking-time';
@@ -241,12 +245,9 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
 }) => {
   const { patient } = usePatient(patientUuid);
   const { mutateAppointments } = useMutateAppointments();
-  const editedAppointmentTimeFormat = new Date(appointment?.startDateTime).getHours() >= 12 ? 'PM' : 'AM';
-  const defaultTimeFormat = appointment?.startDateTime
-    ? editedAppointmentTimeFormat
-    : new Date().getHours() >= 12
-    ? 'PM'
-    : 'AM';
+  const editedClock = appointment?.startDateTime ? facilityClockFromInstant(appointment.startDateTime) : null;
+  const nowClock = facilityClockNow();
+  const defaultTimeFormat = editedClock?.meridiem ?? nowClock.meridiem;
   const { t } = useTranslation();
   const isTablet = useLayoutType() === 'tablet';
   const locations = useLocations(appointmentLocationTagName);
@@ -268,23 +269,19 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // TODO can we clean this all up to be more consistent between using Date and dayjs?
-  const requestedStartDate = appointment?.startDateTime
-    ? new Date(appointment?.startDateTime)
+  const requestedStartDate = editedClock
+    ? editedClock.date
     : selectedDate
-    ? new Date(selectedDate)
-    : new Date();
+    ? localDateFromIsoDay(selectedDate)
+    : nowClock.date;
   // Opening the form from a past day on the calendar still starts on today.
   const defaultStartDate =
-    !appointment?.startDateTime && isBeforeFacilityToday(requestedStartDate) ? new Date() : requestedStartDate;
-  const defaultEndDate = recurringPattern?.endDate ? new Date(recurringPattern?.endDate) : null;
-  const defaultEndDateText = recurringPattern?.endDate
-    ? dayjs(new Date(recurringPattern.endDate)).format(dateFormat)
-    : '';
+    !appointment?.startDateTime && isBeforeFacilityToday(requestedStartDate) ? nowClock.date : requestedStartDate;
+  const defaultEndDate = recurringPattern?.endDate ? facilityClockFromInstant(recurringPattern.endDate).date : null;
+  const defaultEndDateText = defaultEndDate ? dayjs(defaultEndDate).format(dateFormat) : '';
   const defaultStartDateText = dayjs(defaultStartDate).format(dateFormat);
 
-  const defaultAppointmentStartTime = appointment?.startDateTime
-    ? dayjs(new Date(appointment?.startDateTime)).format('hh:mm')
-    : dayjs(new Date()).format('hh:mm');
+  const defaultAppointmentStartTime = editedClock?.time12 ?? nowClock.time12;
 
   const defaultDuration =
     appointment?.startDateTime && appointment?.endDateTime
@@ -292,8 +289,8 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
       : undefined;
 
   const defaultDateAppointmentScheduled = appointment?.dateAppointmentScheduled
-    ? new Date(appointment?.dateAppointmentScheduled)
-    : new Date();
+    ? facilityClockFromInstant(appointment.dateAppointmentScheduled).date
+    : nowClock.date;
   const originalStartMs = appointment?.startDateTime ? new Date(appointment.startDateTime).getTime() : undefined;
   const formSchema = useMemo(
     () => withPastAppointmentGuard(appointmentsFormSchema, originalStartMs),
@@ -410,47 +407,96 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
   })();
 
   const isEditing = Boolean(appointment);
+  const appliedAllDayDefault = useRef(false);
+
+  useEffect(() => {
+    if (appliedAllDayDefault.current || !appointment?.startDateTime || appointment.endDateTime == null) {
+      return;
+    }
+    const service = servicesWithAvailability.find(
+      (item) => item.uuid === appointment.service?.uuid || item.name === appointment.service?.name,
+    );
+    if (!service) {
+      return;
+    }
+    appliedAllDayDefault.current = true;
+    if (
+      storedAppointmentIsAllDay(
+        new Date(appointment.startDateTime).getTime(),
+        new Date(appointment.endDateTime).getTime(),
+        service,
+      )
+    ) {
+      setValue('isAllDayAppointment', true);
+    }
+  }, [appointment, servicesWithAvailability, setValue]);
+
+  const bookingWindowFor = (data: AppointmentFormData) => {
+    const fullService = servicesWithAvailability.find((service) => service.name === data.selectedService);
+    return resolveBookingWindow({
+      date: data.appointmentDateTime.startDate,
+      time24: to24HourTime(data.startTime, data.timeFormat) ?? '00:00',
+      durationMinutes: data.duration ?? 0,
+      allDay: data.isAllDayAppointment,
+      service: fullService,
+    });
+  };
+
+  const occurrencesFor = (data: AppointmentFormData, bookingWindow: ReturnType<typeof bookingWindowFor>) => {
+    if (!data.formIsRecurringAppointment || !data.appointmentDateTime.recurringPatternEndDate) {
+      return [bookingWindow];
+    }
+    return recurringOccurrences({
+      start: bookingWindow.start,
+      end: bookingWindow.end,
+      patternEnd: facilityEndOfDay(data.appointmentDateTime.recurringPatternEndDate),
+      type: data.recurringPatternType,
+      period: data.recurringPatternPeriod,
+      daysOfWeek: data.recurringPatternDaysOfWeek,
+    });
+  };
+
+  const facilityDateLabel = (instant: number) => dayjs(facilityClockFromInstant(instant).date).format('D MMM YYYY');
 
   // Same for creating and editing
   const handleSaveAppointment = async (data: AppointmentFormData) => {
     setIsSubmitting(true);
-    // Construct appointment payload
     const appointmentPayload = constructAppointmentPayload(data);
     const bookedService = servicesWithAvailability.find((service) => service.uuid === appointmentPayload.serviceUuid);
-    const bookedStart = facilityInstant(
-      data.appointmentDateTime.startDate,
-      to24HourTime(data.startTime, data.timeFormat) ?? '00:00',
-    );
-    const bookedEnd = data.isAllDayAppointment
-      ? facilityEndOfDay(data.appointmentDateTime.startDate)
-      : bookedStart.add(data.duration ?? 0, 'minute');
-    const outsideServiceHours = bookedService ? !isWithinServiceHours(bookedService, bookedStart, bookedEnd) : false;
+    const occurrences = occurrencesFor(data, bookingWindowFor(data));
+    const outsideOccurrence = bookedService
+      ? occurrences.find(
+          (occurrence) =>
+            !isWithinServiceHours(bookedService, occurrence.start, occurrence.end, data.isAllDayAppointment),
+        )
+      : undefined;
 
     let patientAlreadyBooked = false;
     let serverSaysUnavailable = false;
-    let providerAlreadyBooked = false;
+    let providerClashInstant: number | null = null;
 
     try {
       const response: FetchResponse = await checkAppointmentConflict(appointmentPayload);
       patientAlreadyBooked = hasPatientDoubleBooking(response.status, response.data);
       serverSaysUnavailable = !bookedService && hasServiceUnavailable(response.status, response.data);
       const providerUuid = data.provider;
-      const providerAppointments = providerUuid
-        ? await searchProviderAppointments(
-            providerUuid,
-            facilityStartOfDay(data.appointmentDateTime.startDate).format('YYYY-MM-DDTHH:mm:ss.SSSZZ'),
-            facilityEndOfDay(data.appointmentDateTime.startDate).format('YYYY-MM-DDTHH:mm:ss.SSSZZ'),
-          )
-        : [];
-      providerAlreadyBooked = providerUuid
-        ? hasProviderTimeOverlap(
-            providerAppointments,
-            providerUuid,
-            bookedStart.valueOf(),
-            bookedEnd.valueOf(),
-            appointment?.uuid,
-          )
-        : false;
+      const first = occurrences[0];
+      const last = occurrences[occurrences.length - 1];
+      const providerAppointments =
+        providerUuid && first && last
+          ? await searchProviderAppointments(
+              providerUuid,
+              facilityStartOfDay(facilityClockFromInstant(first.start.valueOf()).date).format(
+                'YYYY-MM-DDTHH:mm:ss.SSSZZ',
+              ),
+              facilityEndOfDay(facilityClockFromInstant(last.end.valueOf()).date).format('YYYY-MM-DDTHH:mm:ss.SSSZZ'),
+            )
+          : [];
+      const providerClash =
+        providerUuid && first
+          ? firstProviderOverlap(providerAppointments, providerUuid, occurrences, appointment?.uuid)
+          : null;
+      providerClashInstant = providerClash ? providerClash.start.valueOf() : null;
     } catch (error) {
       setIsSubmitting(false);
       showSnackbar({
@@ -464,10 +510,16 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
 
     const blockTitle = patientAlreadyBooked
       ? t('patientDoubleBooking', 'Patient already booked for an appointment at this time')
-      : providerAlreadyBooked
-      ? t('providerDoubleBooking', 'This provider already has an appointment at this time')
-      : outsideServiceHours || serverSaysUnavailable
-      ? t('serviceUnavailable', 'Appointment time is outside of service hours')
+      : providerClashInstant != null
+      ? t('providerDoubleBookingOnDate', 'This provider already has an appointment on {{date}}', {
+          date: facilityDateLabel(providerClashInstant),
+        })
+      : outsideOccurrence || serverSaysUnavailable
+      ? outsideOccurrence
+        ? t('serviceUnavailableOnDate', 'Appointment time on {{date}} is outside of service hours', {
+            date: facilityDateLabel(outsideOccurrence.start.valueOf()),
+          })
+        : t('serviceUnavailable', 'Appointment time is outside of service hours')
       : null;
 
     if (blockTitle) {
@@ -535,30 +587,23 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
   const constructAppointmentPayload = (data: AppointmentFormData): AppointmentPayload => {
     const {
       selectedService,
-      startTime,
-      timeFormat,
-      appointmentDateTime: { startDate },
-      duration,
       appointmentType: selectedAppointmentType,
       location,
       provider,
       appointmentNote,
       appointmentStatus,
       dateAppointmentScheduled,
-      isAllDayAppointment,
     } = data;
 
     const serviceUuid = serviceTypes?.find((service) => service.name === selectedService)?.uuid;
-    const time24 = to24HourTime(startTime, timeFormat) ?? '00:00';
-    const startDatetime = facilityInstant(startDate, time24);
-    const endDatetime = isAllDayAppointment ? facilityEndOfDay(startDate) : startDatetime.add(duration ?? 0, 'minute');
+    const bookingWindow = bookingWindowFor(data);
 
     return {
       appointmentKind: selectedAppointmentType,
       status: appointmentStatus,
       serviceUuid: serviceUuid,
-      startDateTime: startDatetime.format(),
-      endDateTime: endDatetime.format(),
+      startDateTime: bookingWindow.start.format(),
+      endDateTime: bookingWindow.end.format(),
       locationUuid: location,
       providers: [{ uuid: provider }],
       patientUuid: patientUuid,
@@ -566,7 +611,7 @@ const AppointmentsForm: React.FC<Workspace2DefinitionProps<AppointmentsFormProps
       uuid: isEditing ? appointment.uuid : undefined,
       dateAppointmentScheduled: dateAppointmentScheduled
         ? facilityStartOfDay(dateAppointmentScheduled).format()
-        : facilityStartOfDay(new Date()).format(),
+        : facilityStartOfDay(facilityClockNow().date).format(),
     };
   };
 

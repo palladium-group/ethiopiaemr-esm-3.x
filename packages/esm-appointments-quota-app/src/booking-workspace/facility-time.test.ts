@@ -1,7 +1,17 @@
 import dayjs from 'dayjs';
-import { facilityEndOfDay, facilityInstant, facilityTimeZone, pastAppointmentIssue } from './facility-time';
+import { to24HourTime } from './booking-time';
+import { resolveBookingWindow } from './booking-window';
+import {
+  facilityClockFromInstant,
+  facilityEndOfDay,
+  facilityInstant,
+  facilityTimeZone,
+  pastAppointmentIssue,
+  storedAppointmentIsAllDay,
+} from './facility-time';
 import { isWithinServiceHours } from './service-availability';
 import { hasProviderTimeOverlap } from './provider-overlap';
+import { firstProviderOverlap, recurringOccurrences } from './recurring-dates';
 import type { AppointmentService } from '../types';
 
 const weekdayBlocks: AppointmentService = {
@@ -22,6 +32,125 @@ describe('facility time', () => {
 
     expect(instant.format()).toBe('2026-12-10T09:00:00+03:00');
     expect(instant.toISOString()).toBe('2026-12-10T06:00:00.000Z');
+  });
+});
+
+describe('editing in a UTC browser', () => {
+  it('keeps a 09:00 Addis visit at 09:00 when the form is saved unchanged', () => {
+    const stored = '2026-12-10T06:00:00.000Z';
+    const clock = facilityClockFromInstant(stored);
+    const time24 = to24HourTime(clock.time12, clock.meridiem);
+
+    expect(clock.time12).toBe('09:00');
+    expect(clock.meridiem).toBe('AM');
+    expect(clock.date.getFullYear()).toBe(2026);
+    expect(clock.date.getMonth()).toBe(11);
+    expect(clock.date.getDate()).toBe(10);
+    expect(facilityInstant(clock.date, time24 ?? '').toISOString()).toBe(stored);
+  });
+
+  it('keeps a 01:00 Addis visit on the Addis day when UTC is still the previous day', () => {
+    const stored = '2026-12-09T22:00:00.000Z';
+    const clock = facilityClockFromInstant(stored);
+    const time24 = to24HourTime(clock.time12, clock.meridiem);
+
+    expect(clock.date.getDate()).toBe(10);
+    expect(clock.time12).toBe('01:00');
+    expect(clock.meridiem).toBe('AM');
+    expect(facilityInstant(clock.date, time24 ?? '').toISOString()).toBe(stored);
+  });
+});
+
+describe('all-day service hours', () => {
+  const hoursService: AppointmentService = {
+    ...weekdayBlocks,
+    startTime: '08:00:00',
+    endTime: '17:00:00',
+  };
+  const date = new Date(2026, 11, 10);
+
+  it('creates an all-day visit as the configured 08:00–17:00 window', () => {
+    const created = resolveBookingWindow({
+      date,
+      time24: '09:00',
+      durationMinutes: 30,
+      allDay: true,
+      service: hoursService,
+    });
+
+    expect(created.start.format()).toBe('2026-12-10T08:00:00+03:00');
+    expect(created.end.format()).toBe('2026-12-10T17:00:00+03:00');
+    expect(isWithinServiceHours(hoursService, created.start, created.end, true)).toBe(true);
+    expect(isWithinServiceHours(hoursService, created.start, created.end)).toBe(false);
+  });
+
+  it('recognises that window again when the visit is edited', () => {
+    const created = resolveBookingWindow({
+      date,
+      time24: '09:00',
+      durationMinutes: 30,
+      allDay: true,
+      service: hoursService,
+    });
+
+    expect(storedAppointmentIsAllDay(created.start.valueOf(), created.end.valueOf(), hoursService)).toBe(true);
+    const edited = resolveBookingWindow({
+      date: facilityClockFromInstant(created.start.valueOf()).date,
+      time24: '09:00',
+      durationMinutes: 30,
+      allDay: true,
+      service: hoursService,
+    });
+    expect(edited.start.toISOString()).toBe(created.start.toISOString());
+    expect(edited.end.toISOString()).toBe(created.end.toISOString());
+  });
+});
+
+describe('recurring provider conflicts', () => {
+  it('rejects the series when a later day overlaps the provider', () => {
+    const start = facilityInstant(new Date(2026, 11, 10), '09:00');
+    const end = start.add(30, 'minute');
+    const occurrences = recurringOccurrences({
+      start,
+      end,
+      patternEnd: facilityEndOfDay(new Date(2026, 11, 12)),
+      type: 'DAY',
+      period: 1,
+    });
+    const clash = firstProviderOverlap(
+      [
+        {
+          uuid: 'later',
+          status: 'Scheduled',
+          startDateTime: facilityInstant(new Date(2026, 11, 11), '09:00').valueOf(),
+          endDateTime: facilityInstant(new Date(2026, 11, 11), '09:30').valueOf(),
+          providers: [{ uuid: 'provider-1' }],
+        },
+      ],
+      'provider-1',
+      occurrences,
+    );
+
+    expect(occurrences).toHaveLength(3);
+    expect(clash?.start.toISOString()).toBe('2026-12-11T06:00:00.000Z');
+  });
+
+  it('allows the series when the provider is free on every generated day', () => {
+    const start = facilityInstant(new Date(2026, 11, 10), '09:00');
+    const occurrences = recurringOccurrences({
+      start,
+      end: start.add(30, 'minute'),
+      patternEnd: facilityEndOfDay(new Date(2026, 11, 17)),
+      type: 'WEEK',
+      period: 1,
+      daysOfWeek: ['THURSDAY'],
+    });
+
+    expect(occurrences.map((occurrence) => occurrence.start.format('YYYY-MM-DD'))).toEqual([
+      '2026-12-10',
+      '2026-12-17',
+    ]);
+    expect(firstProviderOverlap([], 'provider-1', occurrences)).toBeNull();
   });
 });
 
