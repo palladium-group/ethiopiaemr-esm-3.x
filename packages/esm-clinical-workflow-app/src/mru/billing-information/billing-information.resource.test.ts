@@ -117,23 +117,32 @@ describe('createBillingInformationVisitAttribute', () => {
     });
   });
 
-  it('persists SHI and Credit Company as separate visit attributes', () => {
+  it('persists SHI and Credit Company (including Region, Zone, Woreda) as separate visit attributes', () => {
     const shiFormData: BillingFormData = {
       billingTypeUuid: 'payment-mode-shi-uuid',
       attributes: {
         [SHI_ATTRIBUTE_UUIDS.shiId]: 'SHI-888',
         [SHI_ATTRIBUTE_UUIDS.shiExpiryDate]: '2028-01-01',
+        [SHI_ATTRIBUTE_UUIDS.shiRegion]: 'Oromia',
+        [SHI_ATTRIBUTE_UUIDS.shiZone]: 'Jimma',
+        [SHI_ATTRIBUTE_UUIDS.shiWoreda]: 'Kersa',
       },
     };
 
     const shiPayload = createBillingInformationVisitAttribute(shiFormData, visitAttributeTypesMap);
     expect(shiPayload).toContainEqual({ attributeType: SHI_ATTRIBUTE_UUIDS.shiId, value: 'SHI-888' });
     expect(shiPayload).toContainEqual({ attributeType: SHI_ATTRIBUTE_UUIDS.shiExpiryDate, value: '2028-01-01' });
+    expect(shiPayload).toContainEqual({ attributeType: SHI_ATTRIBUTE_UUIDS.shiRegion, value: 'Oromia' });
+    expect(shiPayload).toContainEqual({ attributeType: SHI_ATTRIBUTE_UUIDS.shiZone, value: 'Jimma' });
+    expect(shiPayload).toContainEqual({ attributeType: SHI_ATTRIBUTE_UUIDS.shiWoreda, value: 'Kersa' });
 
     const creditCompanyFormData: BillingFormData = {
       billingTypeUuid: 'payment-mode-credit-company-uuid',
       attributes: {
         [CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompany]: 'company-uuid-123',
+        [CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyRegion]: 'Amhara',
+        [CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyZone]: 'North Gondar',
+        [CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyWoreda]: 'Dabat',
       },
     };
 
@@ -141,6 +150,18 @@ describe('createBillingInformationVisitAttribute', () => {
     expect(creditPayload).toContainEqual({
       attributeType: CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompany,
       value: 'company-uuid-123',
+    });
+    expect(creditPayload).toContainEqual({
+      attributeType: CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyRegion,
+      value: 'Amhara',
+    });
+    expect(creditPayload).toContainEqual({
+      attributeType: CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyZone,
+      value: 'North Gondar',
+    });
+    expect(creditPayload).toContainEqual({
+      attributeType: CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyWoreda,
+      value: 'Dabat',
     });
   });
 });

@@ -43,4 +43,7 @@ export enum Permissions {
 
   // Clinical Forms Permissions
   ViewClinicalForms = 'o3: View Patient Chart Forms Dashboard',
+
+  // Queue Permissions
+  ManageQueueEntries = 'o3: Manage Queue Entries',
 }

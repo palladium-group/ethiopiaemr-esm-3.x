@@ -1,12 +1,12 @@
 import { MappedBill } from '../../types';
-import { isExemptedItem } from './filters/bill-filter';
+import { isExemptedItem, paymentCashier } from './filters/bill-filter';
 
 const itemTotal = (item: MappedBill['lineItems'][number]) => item.price * item.quantity;
 
 export type BreakdownGroup = 'paymentMode' | 'cashier' | 'serviceType' | 'exempted';
 
 export interface BreakdownRow {
-  /** Filter value for the group: payment mode name, cashier uuid or service type uuid. */
+  /** Filter value for the group: payment mode name, cashier name or service type uuid. */
   key: string;
   label: string;
   bills: number;
@@ -31,16 +31,12 @@ const entriesFor = (
         amount: payment.amountTendered,
       }));
     case 'cashier':
-      return bill.cashier
-        ? [
-            {
-              key: bill.cashier.uuid,
-              label: bill.cashier.display,
-              count: bill.payments.length,
-              amount: bill.payments.reduce((sum, payment) => sum + payment.amountTendered, 0),
-            },
-          ]
-        : [];
+      return bill.payments.filter(paymentCashier).map((payment) => ({
+        key: paymentCashier(payment),
+        label: paymentCashier(payment),
+        count: 1,
+        amount: payment.amountTendered,
+      }));
     case 'serviceType':
       // payments are recorded per bill, not per service, so paid services count at their billed price
       return bill.lineItems

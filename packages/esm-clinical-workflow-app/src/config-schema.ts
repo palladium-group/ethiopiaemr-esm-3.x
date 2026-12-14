@@ -147,8 +147,14 @@ export const configSchema = {
       shi: {
         shiId: 'a30c0244-eba2-41ff-a273-71c168dd57f5',
         shiExpiryDate: '248574a5-a9af-481f-a08e-95b716867bb4',
+        shiRegion: '544c1345-4957-4f28-a9f5-57bda9ed9ab8',
+        shiZone: '8a4ceee3-85df-42c5-a774-92703f64fee1',
+        shiWoreda: '863f1993-68e0-43d2-b60b-e628767a9da3',
       },
       creditCompany: 'c760c7d2-a44e-480c-bc70-623b2a0db264',
+      creditCompanyRegion: '2424a529-e096-4eb8-a7bb-f461c1c38c18',
+      creditCompanyZone: 'c96f2407-df2a-40d8-80f3-df52c8be6419',
+      creditCompanyWoreda: 'ffcde0b9-76ed-42b9-b6c8-bbd32e8e7ac7',
     },
   },
   cardValidity: {
@@ -194,13 +200,20 @@ export const configSchema = {
   },
   identifierSourceUuid: {
     _type: Type.String,
-    _description: 'Identifier source UUID',
-    _default: '0b5ddb77-7df8-4a9b-8e9c-ecd8a264729f',
+    _description:
+      'Optional override for the patient identifier source UUID. Leave empty to resolve dynamically from OpenMRS Auto-Generation Options.',
+    _default: '',
   },
   defaultIdentifierTypeUuid: {
     _type: Type.String,
     _description: 'OpenMRS ID',
     _default: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+  },
+  blockRegistrationOnUnverifiedMrnSequence: {
+    _type: Type.Boolean,
+    _description:
+      'When true, patient registration is blocked if the MRN identifier source sequence state cannot be verified, preventing accidental initialization from default 195000.',
+    _default: true,
   },
   medicoLegalCasesAttributeTypeUuid: {
     _type: Type.String,
@@ -401,11 +414,6 @@ export const configSchema = {
   immunizationFormName: {
     _type: Type.String,
     _default: 'Routine Immunization Register',
-  },
-  inpatientOrderSheetFormUuid: {
-    _type: Type.UUID,
-    _description: 'UUID of the Inpatient Order Sheet form',
-    _default: '038fea05-4091-4a08-a24c-5fc7e4d11b82',
   },
   inPatientVisitTypeUuid: {
     _type: Type.UUID,
@@ -639,8 +647,14 @@ export type ClinicalWorkflowConfig = {
     shi?: {
       shiId: string;
       shiExpiryDate: string;
+      shiRegion?: string;
+      shiZone?: string;
+      shiWoreda?: string;
     };
     creditCompany?: string;
+    creditCompanyRegion?: string;
+    creditCompanyZone?: string;
+    creditCompanyWoreda?: string;
   };
   cardValidity: {
     lastConsultationDateAttributeTypeUuid: string;
@@ -649,6 +663,7 @@ export type ClinicalWorkflowConfig = {
   visitTypeUuid: string;
   identifierSourceUuid: string;
   defaultIdentifierTypeUuid: string;
+  blockRegistrationOnUnverifiedMrnSequence: boolean;
   medicoLegalCasesAttributeTypeUuid: string;
   disabilityStatusAttributeTypeUuid: string;
   healthIdLookupUrl: string;
@@ -675,7 +690,6 @@ export type ClinicalWorkflowConfig = {
   transferNoteConceptUuid: string;
   transferDestinationLocationConceptUuid: string;
   recentDiagnosesCount: number;
-  inpatientOrderSheetFormUuid: string;
   inPatientVisitTypeUuid: string;
   inpatientDischargeFormUuid: string;
   inpatientDischargeFormName: string;

@@ -36,6 +36,37 @@ const createServiceTypesFilter =
     return bill.lineItems.some((item) => serviceUuids.includes(item.serviceTypeUuid));
   };
 
+/**
+ * Who took the payment, e.g. "finance finance finance (finance)".
+ * Don't use bill.cashier: the backend sets it to whoever created the bill, which is usually the clinician
+ * whose order generated it, not a cashier.
+ * The payment REST resource (kenyaEMRCashier PaymentResource) only exposes the payment creator's display
+ * name (`cashierName`, user.getDisplayString()), with no uuid, so cashiers are identified by this name.
+ * It includes the username, which is unique, so two people with the same full name still stay apart here.
+ */
+export const paymentCashier = (payment: MappedBill['payments'][number]) => payment.cashierName;
+
+/**
+ * Whether a timesheet belongs to the cashier who took a payment.
+ * Timesheets name a provider ("12-5 - finance finance finance": identifier - person name), while payments
+ * name a user ("finance finance finance (finance)": person name (username)). With no shared id, we split the
+ * provider display on " - " to get the person name, then check that the payment's name starts with it.
+ * Limit: two cashiers with the same full name match each other's timesheets.
+ * shortcut: name match, until PaymentResource exposes the payment creator's provider uuid; then compare uuids
+ * and delete this function.
+ */
+export const isCashierTimesheet = (providerDisplay: string, cashierName: string) => {
+  const personName = providerDisplay.split(' - ').pop().trim();
+  return cashierName === personName || cashierName.startsWith(`${personName} `);
+};
+
+const createCashierFilter =
+  (cashiers: Array<string>) =>
+  (bill: MappedBill): MappedBill =>
+    cashiers.length
+      ? { ...bill, payments: bill.payments.filter((payment) => cashiers.includes(paymentCashier(payment))) }
+      : bill;
+
 const createTimesheetFilter =
   (timesheet: Filter['timesheet']) =>
   (bill: MappedBill): MappedBill => {
@@ -48,7 +79,7 @@ const createTimesheetFilter =
       ...bill,
       payments: bill.payments.filter((payment) => {
         const paidAt = new Date(payment.dateCreated).getTime();
-        return paidAt >= clockIn && paidAt <= clockOut;
+        return paymentCashier(payment) === timesheet.cashierName && paidAt >= clockIn && paidAt <= clockOut;
       }),
     };
   };
@@ -58,15 +89,16 @@ export const filterBills = (bills: Array<MappedBill>, filters: Filter): Array<Ma
   const { paymentMethods = [], serviceTypes = [], cashiers = [], status, timesheet } = filters;
   const billsWithFilteredPayments = bills
     .map(createPaymentMethodFilter(paymentMethods))
+    .map(createCashierFilter(cashiers))
     .map(createTimesheetFilter(timesheet));
 
   const otherFilters = [
     createServiceTypesFilter(serviceTypes),
-    (bill: MappedBill) => !cashiers.length || cashiers.includes(bill.cashier?.uuid),
     (bill: MappedBill) => !status || bill.status === status,
-    (bill: MappedBill) => !timesheet || bill.cashier?.uuid === timesheet.cashierUuid,
+    // exemptions take no payment, so no cashier took them
     (bill: MappedBill) =>
-      bill.payments.length > 0 || (includesExemptions(paymentMethods) && bill.lineItems.some(isExemptedItem)),
+      bill.payments.length > 0 ||
+      (!cashiers.length && includesExemptions(paymentMethods) && bill.lineItems.some(isExemptedItem)),
   ];
 
   return billsWithFilteredPayments.filter((bill) => otherFilters.every((filterFn) => filterFn(bill)));

@@ -8,6 +8,7 @@ import {
   FormGroup,
   InlineLoading,
   InlineNotification,
+  Modal,
   NumberInput,
   Search,
   TextInput,
@@ -41,6 +42,12 @@ import {
   generateIdentifier,
 } from './patient-registration.resource';
 import { useHealthIdLookup } from './useHealthIdLookup';
+import {
+  resolveDefaultIdentifierConfig,
+  useDefaultIdentifierConfig,
+  type ResolvedIdentifierConfig,
+} from './identifier-source.resource';
+import { getMrnSequenceLabels, MrnSequenceWarning } from './mrn-sequence-warning.component';
 import styles from './patient.registration.workspace.scss';
 import classNames from 'classnames';
 
@@ -165,6 +172,7 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
   const {
     identifierSourceUuid,
     defaultIdentifierTypeUuid,
+    blockRegistrationOnUnverifiedMrnSequence,
     disabilityStatusAttributeTypeUuid,
     healthIdLookupUrl,
     healthIdIdentifierTypeUuid,
@@ -176,7 +184,20 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
     allergySeverityConceptUuids,
   } = useConfig<ClinicalWorkflowConfig>();
   const canSaveMrn = !!mrnIdentifierTypeUuid?.trim();
+  const shouldBlockUnverified = blockRegistrationOnUnverifiedMrnSequence !== false;
   const { sessionLocation } = useSession();
+  const {
+    identifierConfig,
+    isValidating: isValidatingIdentifierConfig,
+    error: identifierConfigError,
+    mutate: mutateIdentifierConfig,
+  } = useDefaultIdentifierConfig();
+  const [verificationErrorOverride, setVerificationErrorOverride] = useState<unknown>(null);
+  const activeVerificationError = identifierConfigError ?? verificationErrorOverride;
+  const handleRetryIdentifierVerification = () => {
+    setVerificationErrorOverride(null);
+    mutateIdentifierConfig();
+  };
   const patientRegistrationSchema = useMemo(() => createPatientRegistrationSchema(mrnNumberLength), [mrnNumberLength]);
 
   const [healthIdInput, setHealthIdInput] = useState('');
@@ -184,6 +205,12 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
   const [resolvedHealthId, setResolvedHealthId] = useState<string | null>(null);
   const [isLockedByHealthId, setIsLockedByHealthId] = useState(false);
   const [healthIdAddresses, setHealthIdAddresses] = useState<any[]>([]);
+  const [pendingRegistration, setPendingRegistration] = useState<{
+    data: PatientRegistrationFormData;
+    persistMrnIdentifier: boolean;
+    resolvedConfig: ResolvedIdentifierConfig;
+  } | null>(null);
+  const [isConfirmSubmitting, setIsConfirmSubmitting] = useState(false);
 
   const {
     patient: healthIdPatient,
@@ -331,89 +358,30 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
     setValue('disabilityOtherSpecify', '', { shouldDirty: false });
   };
 
-  const onSubmit = async (data: PatientRegistrationFormData) => {
+  const executePatientRegistration = async (
+    data: PatientRegistrationFormData,
+    persistMrnIdentifier: boolean,
+    resolvedConfig: ResolvedIdentifierConfig,
+  ) => {
     const uuid = generateOfflineUuid()?.replace('OFFLINE+', '');
-    const trimmedMrn = (data.mrnNumber ?? '').trim();
-    let persistMrnIdentifier = false;
-
-    if (trimmedMrn) {
-      const configuredMrnTypeUuid = mrnIdentifierTypeUuid?.trim();
-      if (!configuredMrnTypeUuid) {
-        // MRN is optional: don't block patient registration when MRN isn't configured/supported.
-        showSnackbar({
-          title: t('mrnNotSaved', 'Legacy MRN could not be saved'),
-          subtitle: t(
-            'mrnIdentifierTypeNotConfigured',
-            'Set mrnIdentifierTypeUuid in clinical workflow configuration to a valid patient identifier type.',
-          ),
-          kind: 'warning',
-          isLowContrast: true,
-        });
-      } else {
-        try {
-          const [mrnTypeExists, mrnAlreadyInUse] = await Promise.all([
-            patientIdentifierTypeExists(configuredMrnTypeUuid),
-            patientMrnIdentifierInUse(trimmedMrn, configuredMrnTypeUuid),
-          ]);
-
-          if (!mrnTypeExists) {
-            showSnackbar({
-              title: t('mrnNotSaved', 'Legacy MRN could not be saved'),
-              subtitle: t(
-                'mrnIdentifierTypeMissingOnServer',
-                'The configured Legacy MRN identifier type was not found on this server. Deploy the Legacy MRN patient identifier metadata or update mrnIdentifierTypeUuid.',
-              ),
-              kind: 'warning',
-              isLowContrast: true,
-            });
-          } else if (mrnAlreadyInUse) {
-            showSnackbar({
-              title: t('mrnDuplicate', 'Legacy MRN already in use'),
-              subtitle: t(
-                'mrnDuplicateDetail',
-                'Another patient already has this Legacy MRN. Enter a different value.',
-              ),
-              kind: 'error',
-              isLowContrast: true,
-            });
-            return;
-          } else {
-            persistMrnIdentifier = true;
-          }
-        } catch (error) {
-          // Don't silently allow duplicates if we couldn't validate; MRN is optional, so proceed without it.
-          showSnackbar({
-            title: t('mrnNotSaved', 'Legacy MRN could not be saved'),
-            subtitle: t(
-              'mrnValidationFailed',
-              'Could not validate Legacy MRN right now. Patient will be registered, but Legacy MRN will not be saved.',
-            ),
-            kind: 'warning',
-            isLowContrast: true,
-          });
-        }
-      }
-    }
 
     try {
       let identifier = '';
-      if (identifierSourceUuid) {
-        try {
-          const identifierResponse = await generateIdentifier(identifierSourceUuid);
-          identifier = (identifierResponse?.data as any)?.identifier ?? '';
-        } catch (idGenError) {
-          console.error('[Patient Registration] Failed to generate identifier:', idGenError);
-          showSnackbar({
-            title: t('identifierGenerationFailed', 'Identifier Generation Failed'),
-            subtitle: t(
-              'identifierGenerationFailedSubtitle',
-              'Could not generate a patient identifier. Please try again.',
-            ),
-            kind: 'error',
-            isLowContrast: true,
-          });
-          return;
-        }
+      try {
+        const identifierResponse = await generateIdentifier(resolvedConfig.identifierSourceUuid);
+        identifier = (identifierResponse?.data as any)?.identifier ?? '';
+      } catch (idGenError) {
+        console.error('[Patient Registration] Failed to generate identifier:', idGenError);
+        showSnackbar({
+          title: t('identifierGenerationFailed', 'Identifier Generation Failed'),
+          subtitle: t(
+            'identifierGenerationFailedSubtitle',
+            'Could not generate a patient identifier. Please try again.',
+          ),
+          kind: 'error',
+          isLowContrast: true,
+        });
+        return;
       }
 
       if (!identifier) {
@@ -444,7 +412,7 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
         data,
         uuid,
         identifier,
-        defaultIdentifierTypeUuid,
+        resolvedConfig.identifierTypeUuid,
         sessionLocation.uuid,
         disabilityTypeAttributeValue,
         disabilityStatusAttributeTypeUuid,
@@ -523,6 +491,8 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
           }
         }
 
+        mutateIdentifierConfig();
+
         showSnackbar({
           title: t('patientRegistrationSuccess', 'Patient registered successfully'),
           kind: 'success',
@@ -553,526 +523,703 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
         subtitle: errorMessage,
         isLowContrast: true,
       });
+    }
+  };
+
+  const onSubmit = async (data: PatientRegistrationFormData) => {
+    const trimmedMrn = (data.mrnNumber ?? '').trim();
+    let persistMrnIdentifier = false;
+
+    if (trimmedMrn) {
+      const configuredMrnTypeUuid = mrnIdentifierTypeUuid?.trim();
+      if (!configuredMrnTypeUuid) {
+        // MRN is optional: don't block patient registration when MRN isn't configured/supported.
+        showSnackbar({
+          title: t('mrnNotSaved', 'Legacy MRN could not be saved'),
+          subtitle: t(
+            'mrnIdentifierTypeNotConfigured',
+            'Set mrnIdentifierTypeUuid in clinical workflow configuration to a valid patient identifier type.',
+          ),
+          kind: 'warning',
+          isLowContrast: true,
+        });
+      } else {
+        try {
+          const [mrnTypeExists, mrnAlreadyInUse] = await Promise.all([
+            patientIdentifierTypeExists(configuredMrnTypeUuid),
+            patientMrnIdentifierInUse(trimmedMrn, configuredMrnTypeUuid),
+          ]);
+
+          if (!mrnTypeExists) {
+            showSnackbar({
+              title: t('mrnNotSaved', 'Legacy MRN could not be saved'),
+              subtitle: t(
+                'mrnIdentifierTypeMissingOnServer',
+                'The configured Legacy MRN identifier type was not found on this server. Deploy the Legacy MRN patient identifier metadata or update mrnIdentifierTypeUuid.',
+              ),
+              kind: 'warning',
+              isLowContrast: true,
+            });
+          } else if (mrnAlreadyInUse) {
+            showSnackbar({
+              title: t('mrnDuplicate', 'Legacy MRN already in use'),
+              subtitle: t(
+                'mrnDuplicateDetail',
+                'Another patient already has this Legacy MRN. Enter a different value.',
+              ),
+              kind: 'error',
+              isLowContrast: true,
+            });
+            return;
+          } else {
+            persistMrnIdentifier = true;
+          }
+        } catch (error) {
+          // Don't silently allow duplicates if we couldn't validate; MRN is optional, so proceed without it.
+          showSnackbar({
+            title: t('mrnNotSaved', 'Legacy MRN could not be saved'),
+            subtitle: t(
+              'mrnValidationFailed',
+              'Could not validate Legacy MRN right now. Patient will be registered, but Legacy MRN will not be saved.',
+            ),
+            kind: 'warning',
+            isLowContrast: true,
+          });
+        }
+      }
+    }
+
+    let resolvedConfig: ResolvedIdentifierConfig;
+    try {
+      resolvedConfig = await resolveDefaultIdentifierConfig({
+        defaultIdentifierTypeUuidOverride: defaultIdentifierTypeUuid,
+        identifierSourceUuidOverride: identifierSourceUuid,
+        locationUuid: sessionLocation?.uuid,
+        allowUnverifiedFallback: !shouldBlockUnverified,
+      });
+      setVerificationErrorOverride(null);
+    } catch (resolveError) {
+      console.error('[Patient Registration] Failed to resolve identifier config:', resolveError);
+      setVerificationErrorOverride(resolveError);
+      showSnackbar({
+        title: t('mrnVerificationFailedTitle', 'Could not verify MRN sequence state'),
+        subtitle: t(
+          'mrnVerificationFailedSubtitle',
+          'MRN generation is blocked until sequence verification succeeds. Click Retry and try again.',
+        ),
+        kind: 'error',
+        isLowContrast: true,
+      });
+      return;
+    }
+
+    if (!resolvedConfig.identifierSourceUuid || !resolvedConfig.identifierTypeUuid) {
+      showSnackbar({
+        title: t('identifierGenerationFailed', 'Identifier Generation Failed'),
+        subtitle: resolvedConfig.isMissingAutoGenerationOption
+          ? t(
+              'mrnAutoGenMissingSubtitle',
+              'No active Auto-Generation Option is linked for MRN. Ask an administrator to configure one in Legacy Admin (Manage Auto Generation Options) before registering patients.',
+            )
+          : t(
+              'identifierMissingSubtitle',
+              'Could not generate a valid patient identifier. Check identifier source configuration.',
+            ),
+        kind: 'error',
+        isLowContrast: true,
+      });
+      return;
+    }
+
+    if (resolvedConfig.isSequenceUninitialized) {
+      setPendingRegistration({ data, persistMrnIdentifier, resolvedConfig });
+      return;
+    }
+
+    await executePatientRegistration(data, persistMrnIdentifier, resolvedConfig);
+  };
+
+  const handleConfirmFirstRegistration = async () => {
+    if (!pendingRegistration || isConfirmSubmitting) {
+      return;
+    }
+    setIsConfirmSubmitting(true);
+    try {
+      const { data, persistMrnIdentifier, resolvedConfig } = pendingRegistration;
+      setPendingRegistration(null);
+      await executePatientRegistration(data, persistMrnIdentifier, resolvedConfig);
     } finally {
+      setIsConfirmSubmitting(false);
     }
   };
 
   const isEmpiDemographicsLocked = isLockedByHealthId;
 
   return (
-    <form className={styles.form} onSubmit={handleSubmit(onSubmit)} noValidate>
-      <div className={styles.formContainer}>
-        <div className={styles.healthIdSection}>
-          <div className={styles.healthIdRow}>
-            <Search
-              id="health-id-search"
-              labelText={t('searchByHealthId', 'Search by Health ID')}
-              placeholder={t('enterHealthId', 'Enter Health ID')}
-              value={healthIdInput}
-              onChange={(e) => {
-                setHealthIdInput(e.target.value);
-                if (!e.target.value) {
-                  handleHealthIdClear();
-                }
-              }}
-              onKeyDown={(e: React.KeyboardEvent) => {
-                if (e.key === 'Enter') {
-                  handleHealthIdSearch();
-                }
-              }}
-              onClear={handleHealthIdClear}
-              disabled={isSearchingHealthId}
-              size="md"
-            />
-            <Button
-              hasIconOnly
-              renderIcon={isSearchingHealthId ? InlineLoading : SearchIcon}
-              iconDescription={t('search', 'Search')}
-              tooltipPosition="bottom"
-              kind="primary"
-              size="md"
-              onClick={handleHealthIdSearch}
-              disabled={!healthIdInput.trim() || isSearchingHealthId || !healthIdLookupUrl}
-            />
+    <>
+      <form className={styles.form} onSubmit={handleSubmit(onSubmit)} noValidate>
+        <div className={styles.formContainer}>
+          <MrnSequenceWarning
+            identifierConfig={identifierConfig}
+            error={activeVerificationError}
+            isValidating={isValidatingIdentifierConfig}
+            onRetry={handleRetryIdentifierVerification}
+          />
+          <div className={styles.healthIdSection}>
+            <div className={styles.healthIdRow}>
+              <Search
+                id="health-id-search"
+                labelText={t('searchByHealthId', 'Search by Health ID')}
+                placeholder={t('enterHealthId', 'Enter Health ID')}
+                value={healthIdInput}
+                onChange={(e) => {
+                  setHealthIdInput(e.target.value);
+                  if (!e.target.value) {
+                    handleHealthIdClear();
+                  }
+                }}
+                onKeyDown={(e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter') {
+                    handleHealthIdSearch();
+                  }
+                }}
+                onClear={handleHealthIdClear}
+                disabled={isSearchingHealthId}
+                size="md"
+              />
+              <Button
+                hasIconOnly
+                renderIcon={isSearchingHealthId ? InlineLoading : SearchIcon}
+                iconDescription={t('search', 'Search')}
+                tooltipPosition="bottom"
+                kind="primary"
+                size="md"
+                onClick={handleHealthIdSearch}
+                disabled={!healthIdInput.trim() || isSearchingHealthId || !healthIdLookupUrl}
+              />
+            </div>
+            {healthIdNotFound && (
+              <InlineNotification
+                kind="info"
+                title=""
+                subtitle={t(
+                  'healthIdNotFound',
+                  'No patient found with this Health ID. You can fill in the details manually.',
+                )}
+                lowContrast
+                hideCloseButton
+              />
+            )}
+            {isLockedByHealthId && (
+              <InlineNotification
+                kind="success"
+                title=""
+                subtitle={t(
+                  'healthIdFound',
+                  'Patient information has been automatically populated from the Health ID system.',
+                )}
+                lowContrast
+                hideCloseButton
+              />
+            )}
           </div>
-          {healthIdNotFound && (
-            <InlineNotification
-              kind="info"
-              title=""
-              subtitle={t(
-                'healthIdNotFound',
-                'No patient found with this Health ID. You can fill in the details manually.',
-              )}
-              lowContrast
-              hideCloseButton
-            />
-          )}
-          {isLockedByHealthId && (
-            <InlineNotification
-              kind="success"
-              title=""
-              subtitle={t(
-                'healthIdFound',
-                'Patient information has been automatically populated from the Health ID system.',
-              )}
-              lowContrast
-              hideCloseButton
-            />
-          )}
-        </div>
 
-        <Controller
-          name="firstName"
-          control={control}
-          render={({ field: { onChange, value } }) => (
-            <ResponsiveWrapper>
-              <TextInput
-                id="first-name"
-                labelText={t('firstName', 'Given Name')}
-                value={value || ''}
-                onChange={(e) => onChange(e.target.value)}
-                invalid={isSubmitted && !!errors.firstName}
-                invalidText={isSubmitted ? errors.firstName?.message : ''}
-                placeholder={t('enterFirstName', 'Enter Given Name')}
-                size="md"
-                type="text"
-                disabled={isSubmitting || isEmpiDemographicsLocked}
-              />
-            </ResponsiveWrapper>
-          )}
-        />
-
-        <Controller
-          name="middleName"
-          control={control}
-          render={({ field: { onChange, value } }) => (
-            <ResponsiveWrapper>
-              <TextInput
-                id="middle-name"
-                labelText={t('middleName', "Father's Name")}
-                value={value || ''}
-                onChange={(e) => onChange(e.target.value)}
-                invalid={isSubmitted && !!errors.middleName}
-                invalidText={isSubmitted ? errors.middleName?.message : ''}
-                placeholder={t('enterMiddleName', "Enter Father's Name")}
-                size="md"
-                type="text"
-                disabled={isSubmitting || isEmpiDemographicsLocked}
-              />
-            </ResponsiveWrapper>
-          )}
-        />
-
-        <Controller
-          name="lastName"
-          control={control}
-          render={({ field: { onChange, value } }) => (
-            <ResponsiveWrapper>
-              <TextInput
-                id="last-name"
-                labelText={t('lastName', "Grandfather's Name")}
-                value={value || ''}
-                onChange={(e) => onChange(e.target.value)}
-                invalid={isSubmitted && !!errors.lastName}
-                invalidText={isSubmitted ? errors.lastName?.message : ''}
-                placeholder={t('enterLastName', "Enter Grandfather's Name")}
-                size="md"
-                type="text"
-                disabled={isSubmitting || isEmpiDemographicsLocked}
-              />
-            </ResponsiveWrapper>
-          )}
-        />
-
-        {canSaveMrn ? (
           <Controller
-            name="mrnNumber"
+            name="firstName"
             control={control}
             render={({ field: { onChange, value } }) => (
               <ResponsiveWrapper>
                 <TextInput
-                  id="mrn-number"
-                  labelText={t('mrnNumber', 'Legacy MRN')}
-                  helperText={t('mrnNumberHelper', 'Optional. Enter {{length}} numeric digits.', {
-                    length: mrnNumberLength,
-                  })}
-                  value={value ?? ''}
-                  onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, mrnNumberLength))}
-                  invalid={isSubmitted && !!errors.mrnNumber}
-                  invalidText={isSubmitted ? errors.mrnNumber?.message : ''}
-                  placeholder={t('enterMrnNumber', 'Enter Legacy MRN')}
+                  id="first-name"
+                  labelText={t('firstName', 'Given Name')}
+                  value={value || ''}
+                  onChange={(e) => onChange(e.target.value)}
+                  invalid={isSubmitted && !!errors.firstName}
+                  invalidText={isSubmitted ? errors.firstName?.message : ''}
+                  placeholder={t('enterFirstName', 'Enter Given Name')}
                   size="md"
                   type="text"
-                  inputMode="numeric"
-                  maxLength={mrnNumberLength}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isEmpiDemographicsLocked}
                 />
               </ResponsiveWrapper>
             )}
           />
-        ) : null}
 
-        <Controller
-          name="gender"
-          control={control}
-          render={({ field: { onChange, value } }) => (
-            <ResponsiveWrapper>
-              <Dropdown
-                id="gender"
-                invalid={isSubmitted && !!errors.gender}
-                invalidText={isSubmitted ? errors.gender?.message || t('invalidSelection', 'Invalid selection') : ''}
-                itemToString={(item) => (item ? item.text : '')}
-                items={genderOptions}
-                label={t('gender', 'Gender')}
-                titleText={t('selectGender', 'Select gender')}
-                type="default"
-                selectedItem={genderOptions.find((item) => item.text === value) || null}
-                onChange={({ selectedItem }) => onChange(selectedItem?.text)}
-                disabled={isSubmitting || isEmpiDemographicsLocked}
-              />
-            </ResponsiveWrapper>
-          )}
-        />
+          <Controller
+            name="middleName"
+            control={control}
+            render={({ field: { onChange, value } }) => (
+              <ResponsiveWrapper>
+                <TextInput
+                  id="middle-name"
+                  labelText={t('middleName', "Father's Name")}
+                  value={value || ''}
+                  onChange={(e) => onChange(e.target.value)}
+                  invalid={isSubmitted && !!errors.middleName}
+                  invalidText={isSubmitted ? errors.middleName?.message : ''}
+                  placeholder={t('enterMiddleName', "Enter Father's Name")}
+                  size="md"
+                  type="text"
+                  disabled={isSubmitting || isEmpiDemographicsLocked}
+                />
+              </ResponsiveWrapper>
+            )}
+          />
 
-        <ResponsiveWrapper>
-          <div className={styles.ageSection}>
-            <FormGroup
-              legendText={t('age', 'Age')}
-              className={classNames(styles.ageFormGroup, {
-                [styles.ageFormGroupNotSubmitted]: !isSubmitted,
-              })}>
-              <div className={styles.ageRowSpread}>
-                <Controller
-                  name="ageYears"
-                  control={control}
-                  render={({ field: { onChange, value } }) => {
-                    const invalidValue = isSubmitted && !!errors.ageYears;
-                    const displayValue = value !== undefined && value !== null ? value : '';
-                    const invalidTextValue = isSubmitted && errors.ageYears ? errors.ageYears.message : undefined;
-                    const numberInputProps: any = {
-                      id: 'age-years',
-                      label: t('years', 'Years'),
-                      value: displayValue === '' ? undefined : displayValue,
-                      onChange: (e: any, { value: newValue }: any) => {
-                        const numValue =
-                          newValue === '' || newValue === null || newValue === undefined ? undefined : Number(newValue);
-                        onChange(numValue);
-                      },
-                      invalid: invalidValue || false,
-                      invalidText: invalidTextValue,
-                      warn: false,
-                      placeholder: t('enterYears', 'Enter years'),
-                      size: 'md',
-                      disabled: isSubmitting || isEmpiDemographicsLocked,
-                      allowEmpty: true,
-                    };
-                    if (isSubmitted) {
-                      numberInputProps.min = 0;
-                      numberInputProps.max = 150;
-                    }
-                    return <NumberInput {...numberInputProps} />;
-                  }}
+          <Controller
+            name="lastName"
+            control={control}
+            render={({ field: { onChange, value } }) => (
+              <ResponsiveWrapper>
+                <TextInput
+                  id="last-name"
+                  labelText={t('lastName', "Grandfather's Name")}
+                  value={value || ''}
+                  onChange={(e) => onChange(e.target.value)}
+                  invalid={isSubmitted && !!errors.lastName}
+                  invalidText={isSubmitted ? errors.lastName?.message : ''}
+                  placeholder={t('enterLastName', "Enter Grandfather's Name")}
+                  size="md"
+                  type="text"
+                  disabled={isSubmitting || isEmpiDemographicsLocked}
                 />
-                <Controller
-                  name="ageMonths"
-                  control={control}
-                  render={({ field: { onChange, value } }) => {
-                    const invalidValue = isSubmitted && !!errors.ageMonths;
-                    const invalidTextValue = isSubmitted && errors.ageMonths ? errors.ageMonths.message : undefined;
-                    const displayValue = value !== undefined && value !== null ? value : '';
-                    const numberInputProps: any = {
-                      id: 'age-months',
-                      label: t('months', 'Months'),
-                      value: displayValue === '' ? undefined : displayValue,
-                      onChange: (e: any, { value: newValue }: any) => {
-                        const numValue =
-                          newValue === '' || newValue === null || newValue === undefined ? undefined : Number(newValue);
-                        onChange(numValue);
-                      },
-                      invalid: invalidValue || false,
-                      invalidText: invalidTextValue,
-                      warn: false,
-                      placeholder: t('enterMonths', 'Enter months'),
-                      size: 'md',
-                      disabled: isSubmitting || isEmpiDemographicsLocked,
-                      allowEmpty: true,
-                    };
-                    if (isSubmitted) {
-                      numberInputProps.min = 0;
-                      numberInputProps.max = 11;
-                    }
-                    return <NumberInput {...numberInputProps} />;
-                  }}
-                />
-              </div>
-              <div className={styles.ageRowSpread}>
-                <Controller
-                  name="ageDays"
-                  control={control}
-                  render={({ field: { onChange, value } }) => {
-                    const invalidValue = isSubmitted && !!errors.ageDays;
-                    const invalidTextValue = isSubmitted && errors.ageDays ? errors.ageDays.message : undefined;
-                    const displayValue = value !== undefined && value !== null ? value : '';
-                    const numberInputProps: any = {
-                      id: 'age-days',
-                      label: t('days', 'Days'),
-                      value: displayValue === '' ? undefined : displayValue,
-                      onChange: (e: any, { value: newValue }: any) => {
-                        const numValue =
-                          newValue === '' || newValue === null || newValue === undefined ? undefined : Number(newValue);
-                        onChange(numValue);
-                      },
-                      invalid: invalidValue || false,
-                      invalidText: invalidTextValue,
-                      warn: false,
-                      placeholder: t('enterDays', 'Enter days'),
-                      size: 'md',
-                      disabled: isSubmitting || isEmpiDemographicsLocked,
-                      allowEmpty: true,
-                    };
-                    if (isSubmitted) {
-                      numberInputProps.min = 0;
-                      numberInputProps.max = 31;
-                    }
-                    return <NumberInput {...numberInputProps} />;
-                  }}
-                />
-                <Controller
-                  name="ageHours"
-                  control={control}
-                  render={({ field: { onChange, value } }) => {
-                    const invalidValue = isSubmitted && !!errors.ageHours;
-                    const invalidTextValue = isSubmitted && errors.ageHours ? errors.ageHours.message : undefined;
-                    const displayValue = value !== undefined && value !== null ? value : '';
-                    const numberInputProps: any = {
-                      id: 'age-hours',
-                      label: t('hours', 'Hours'),
-                      value: displayValue === '' ? undefined : displayValue,
-                      onChange: (e: any, { value: newValue }: any) => {
-                        const numValue =
-                          newValue === '' || newValue === null || newValue === undefined ? undefined : Number(newValue);
-                        onChange(numValue);
-                      },
-                      invalid: invalidValue || false,
-                      invalidText: invalidTextValue,
-                      warn: false,
-                      placeholder: t('enterHours', 'Enter hours'),
-                      size: 'md',
-                      disabled: isSubmitting || isEmpiDemographicsLocked,
-                      allowEmpty: true,
-                    };
-                    if (isSubmitted) {
-                      numberInputProps.min = 0;
-                      numberInputProps.max = 23;
-                    }
-                    return <NumberInput {...numberInputProps} />;
-                  }}
-                />
-              </div>
-              <div className={styles.ageRow}>
-                <Controller
-                  name="ageMinutes"
-                  control={control}
-                  render={({ field: { onChange, value } }) => {
-                    const invalidValue = isSubmitted && !!errors.ageMinutes;
-                    const invalidTextValue = isSubmitted && errors.ageMinutes ? errors.ageMinutes.message : undefined;
-                    const displayValue = value !== undefined && value !== null ? value : '';
-                    const numberInputProps: any = {
-                      id: 'age-minutes',
-                      label: t('minutes', 'Minutes'),
-                      value: displayValue === '' ? undefined : displayValue,
-                      onChange: (e: any, { value: newValue }: any) => {
-                        const numValue =
-                          newValue === '' || newValue === null || newValue === undefined ? undefined : Number(newValue);
-                        onChange(numValue);
-                      },
-                      invalid: invalidValue || false,
-                      invalidText: invalidTextValue,
-                      warn: false,
-                      placeholder: t('enterMinutes', 'Enter minutes'),
-                      size: 'md',
-                      disabled: isSubmitting || isEmpiDemographicsLocked,
-                      allowEmpty: true,
-                    };
-                    if (isSubmitted) {
-                      numberInputProps.min = 0;
-                      numberInputProps.max = 59;
-                    }
-                    return <NumberInput {...numberInputProps} />;
-                  }}
-                />
-              </div>
-            </FormGroup>
-          </div>
-        </ResponsiveWrapper>
+              </ResponsiveWrapper>
+            )}
+          />
 
-        <Controller
-          name="isEstimatedDOB"
-          control={control}
-          render={({ field: { onChange, value } }) => (
-            <ResponsiveWrapper>
-              <Checkbox
-                id="estimated-dob"
-                labelText={t('estimated', 'Estimated')}
-                checked={value || false}
-                onChange={(event, { checked }) => onChange(checked)}
-                disabled={isSubmitting || isEmpiDemographicsLocked}
-              />
-            </ResponsiveWrapper>
-          )}
-        />
-
-        <Controller
-          name="dateOfBirth"
-          control={control}
-          render={({ field: { onChange, value } }) => (
-            <ResponsiveWrapper>
-              <OpenmrsDatePicker
-                labelText={t('selectDOB', 'Select Date of Birth')}
-                maxDate={new Date()}
-                value={value}
-                invalid={isSubmitted && !!errors.dateOfBirth}
-                invalidText={isSubmitted && errors.dateOfBirth ? errors.dateOfBirth.message : ''}
-                onChange={(date) => {
-                  dobManuallySetRef.current = true;
-                  onChange(date);
-                }}
-                isDisabled={isSubmitting || isEmpiDemographicsLocked}
-              />
-            </ResponsiveWrapper>
-          )}
-        />
-
-        <FormGroup legendText={t('disabilityType', 'Disability type')}>
-          <div className={styles.disabilityTypeSection}>
+          {canSaveMrn ? (
             <Controller
-              name="disabilityNone"
+              name="mrnNumber"
               control={control}
-              render={({ field: { value, onChange } }) => (
-                <Checkbox
-                  id="disability-none"
-                  labelText={t('disabilityTypeNone', 'No disability')}
-                  checked={!!value}
-                  onChange={(_, { checked }) => {
-                    onChange(checked);
-                    if (checked) {
-                      clearSpecificDisabilityFields();
-                    }
-                  }}
-                  disabled={isSubmitting}
-                />
-              )}
-            />
-            <Controller
-              name="disabilityVisionLoss"
-              control={control}
-              render={({ field: { value, onChange } }) => (
-                <Checkbox
-                  id="disability-vision-loss"
-                  labelText={t('disabilityTypeVisionLoss', 'Vision loss')}
-                  checked={!!value}
-                  onChange={(_, { checked }) => {
-                    onChange(checked);
-                    if (checked) {
-                      setValue('disabilityNone', false, { shouldDirty: true });
-                    }
-                  }}
-                  disabled={isSubmitting}
-                />
-              )}
-            />
-            <Controller
-              name="disabilityHearingLoss"
-              control={control}
-              render={({ field: { value, onChange } }) => (
-                <Checkbox
-                  id="disability-hearing-loss"
-                  labelText={t('disabilityTypeHearingLoss', 'Hearing loss')}
-                  checked={!!value}
-                  onChange={(_, { checked }) => {
-                    onChange(checked);
-                    if (checked) {
-                      setValue('disabilityNone', false, { shouldDirty: true });
-                    }
-                  }}
-                  disabled={isSubmitting}
-                />
-              )}
-            />
-            <Controller
-              name="disabilityMobilityImpairment"
-              control={control}
-              render={({ field: { value, onChange } }) => (
-                <Checkbox
-                  id="disability-mobility"
-                  labelText={t('disabilityTypeMobilityImpairment', 'Mobility impairment')}
-                  checked={!!value}
-                  onChange={(_, { checked }) => {
-                    onChange(checked);
-                    if (checked) {
-                      setValue('disabilityNone', false, { shouldDirty: true });
-                    }
-                  }}
-                  disabled={isSubmitting}
-                />
-              )}
-            />
-            <Controller
-              name="disabilityOther"
-              control={control}
-              render={({ field: { value, onChange } }) => (
-                <Checkbox
-                  id="disability-other"
-                  labelText={t('disabilityTypeOther', 'Other')}
-                  checked={!!value}
-                  onChange={(_, { checked }) => {
-                    onChange(checked);
-                    if (checked) {
-                      setValue('disabilityNone', false, { shouldDirty: true });
-                    } else {
-                      setValue('disabilityOtherSpecify', '', { shouldDirty: true });
-                    }
-                  }}
-                  disabled={isSubmitting}
-                />
-              )}
-            />
-            {disabilityOther ? (
-              <Controller
-                name="disabilityOtherSpecify"
-                control={control}
-                render={({ field: { onChange, value } }) => (
+              render={({ field: { onChange, value } }) => (
+                <ResponsiveWrapper>
                   <TextInput
-                    id="disability-other-specify"
-                    labelText={t('disabilityTypeOtherSpecify', 'If other, specify')}
+                    id="mrn-number"
+                    labelText={t('mrnNumber', 'Legacy MRN')}
+                    helperText={t('mrnNumberHelper', 'Optional. Enter {{length}} numeric digits.', {
+                      length: mrnNumberLength,
+                    })}
                     value={value ?? ''}
-                    onChange={(e) => onChange(e.target.value)}
+                    onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, mrnNumberLength))}
+                    invalid={isSubmitted && !!errors.mrnNumber}
+                    invalidText={isSubmitted ? errors.mrnNumber?.message : ''}
+                    placeholder={t('enterMrnNumber', 'Enter Legacy MRN')}
+                    size="md"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={mrnNumberLength}
                     disabled={isSubmitting}
-                    invalid={isSubmitted && !!errors.disabilityOtherSpecify}
-                    invalidText={
-                      isSubmitted && errors.disabilityOtherSpecify ? errors.disabilityOtherSpecify.message : ''
-                    }
+                  />
+                </ResponsiveWrapper>
+              )}
+            />
+          ) : null}
+
+          <Controller
+            name="gender"
+            control={control}
+            render={({ field: { onChange, value } }) => (
+              <ResponsiveWrapper>
+                <Dropdown
+                  id="gender"
+                  invalid={isSubmitted && !!errors.gender}
+                  invalidText={isSubmitted ? errors.gender?.message || t('invalidSelection', 'Invalid selection') : ''}
+                  itemToString={(item) => (item ? item.text : '')}
+                  items={genderOptions}
+                  label={t('gender', 'Gender')}
+                  titleText={t('selectGender', 'Select gender')}
+                  type="default"
+                  selectedItem={genderOptions.find((item) => item.text === value) || null}
+                  onChange={({ selectedItem }) => onChange(selectedItem?.text)}
+                  disabled={isSubmitting || isEmpiDemographicsLocked}
+                />
+              </ResponsiveWrapper>
+            )}
+          />
+
+          <ResponsiveWrapper>
+            <div className={styles.ageSection}>
+              <FormGroup
+                legendText={t('age', 'Age')}
+                className={classNames(styles.ageFormGroup, {
+                  [styles.ageFormGroupNotSubmitted]: !isSubmitted,
+                })}>
+                <div className={styles.ageRowSpread}>
+                  <Controller
+                    name="ageYears"
+                    control={control}
+                    render={({ field: { onChange, value } }) => {
+                      const invalidValue = isSubmitted && !!errors.ageYears;
+                      const displayValue = value !== undefined && value !== null ? value : '';
+                      const invalidTextValue = isSubmitted && errors.ageYears ? errors.ageYears.message : undefined;
+                      const numberInputProps: any = {
+                        id: 'age-years',
+                        label: t('years', 'Years'),
+                        value: displayValue === '' ? undefined : displayValue,
+                        onChange: (e: any, { value: newValue }: any) => {
+                          const numValue =
+                            newValue === '' || newValue === null || newValue === undefined
+                              ? undefined
+                              : Number(newValue);
+                          onChange(numValue);
+                        },
+                        invalid: invalidValue || false,
+                        invalidText: invalidTextValue,
+                        warn: false,
+                        placeholder: t('enterYears', 'Enter years'),
+                        size: 'md',
+                        disabled: isSubmitting || isEmpiDemographicsLocked,
+                        allowEmpty: true,
+                      };
+                      if (isSubmitted) {
+                        numberInputProps.min = 0;
+                        numberInputProps.max = 150;
+                      }
+                      return <NumberInput {...numberInputProps} />;
+                    }}
+                  />
+                  <Controller
+                    name="ageMonths"
+                    control={control}
+                    render={({ field: { onChange, value } }) => {
+                      const invalidValue = isSubmitted && !!errors.ageMonths;
+                      const invalidTextValue = isSubmitted && errors.ageMonths ? errors.ageMonths.message : undefined;
+                      const displayValue = value !== undefined && value !== null ? value : '';
+                      const numberInputProps: any = {
+                        id: 'age-months',
+                        label: t('months', 'Months'),
+                        value: displayValue === '' ? undefined : displayValue,
+                        onChange: (e: any, { value: newValue }: any) => {
+                          const numValue =
+                            newValue === '' || newValue === null || newValue === undefined
+                              ? undefined
+                              : Number(newValue);
+                          onChange(numValue);
+                        },
+                        invalid: invalidValue || false,
+                        invalidText: invalidTextValue,
+                        warn: false,
+                        placeholder: t('enterMonths', 'Enter months'),
+                        size: 'md',
+                        disabled: isSubmitting || isEmpiDemographicsLocked,
+                        allowEmpty: true,
+                      };
+                      if (isSubmitted) {
+                        numberInputProps.min = 0;
+                        numberInputProps.max = 11;
+                      }
+                      return <NumberInput {...numberInputProps} />;
+                    }}
+                  />
+                </div>
+                <div className={styles.ageRowSpread}>
+                  <Controller
+                    name="ageDays"
+                    control={control}
+                    render={({ field: { onChange, value } }) => {
+                      const invalidValue = isSubmitted && !!errors.ageDays;
+                      const invalidTextValue = isSubmitted && errors.ageDays ? errors.ageDays.message : undefined;
+                      const displayValue = value !== undefined && value !== null ? value : '';
+                      const numberInputProps: any = {
+                        id: 'age-days',
+                        label: t('days', 'Days'),
+                        value: displayValue === '' ? undefined : displayValue,
+                        onChange: (e: any, { value: newValue }: any) => {
+                          const numValue =
+                            newValue === '' || newValue === null || newValue === undefined
+                              ? undefined
+                              : Number(newValue);
+                          onChange(numValue);
+                        },
+                        invalid: invalidValue || false,
+                        invalidText: invalidTextValue,
+                        warn: false,
+                        placeholder: t('enterDays', 'Enter days'),
+                        size: 'md',
+                        disabled: isSubmitting || isEmpiDemographicsLocked,
+                        allowEmpty: true,
+                      };
+                      if (isSubmitted) {
+                        numberInputProps.min = 0;
+                        numberInputProps.max = 31;
+                      }
+                      return <NumberInput {...numberInputProps} />;
+                    }}
+                  />
+                  <Controller
+                    name="ageHours"
+                    control={control}
+                    render={({ field: { onChange, value } }) => {
+                      const invalidValue = isSubmitted && !!errors.ageHours;
+                      const invalidTextValue = isSubmitted && errors.ageHours ? errors.ageHours.message : undefined;
+                      const displayValue = value !== undefined && value !== null ? value : '';
+                      const numberInputProps: any = {
+                        id: 'age-hours',
+                        label: t('hours', 'Hours'),
+                        value: displayValue === '' ? undefined : displayValue,
+                        onChange: (e: any, { value: newValue }: any) => {
+                          const numValue =
+                            newValue === '' || newValue === null || newValue === undefined
+                              ? undefined
+                              : Number(newValue);
+                          onChange(numValue);
+                        },
+                        invalid: invalidValue || false,
+                        invalidText: invalidTextValue,
+                        warn: false,
+                        placeholder: t('enterHours', 'Enter hours'),
+                        size: 'md',
+                        disabled: isSubmitting || isEmpiDemographicsLocked,
+                        allowEmpty: true,
+                      };
+                      if (isSubmitted) {
+                        numberInputProps.min = 0;
+                        numberInputProps.max = 23;
+                      }
+                      return <NumberInput {...numberInputProps} />;
+                    }}
+                  />
+                </div>
+                <div className={styles.ageRow}>
+                  <Controller
+                    name="ageMinutes"
+                    control={control}
+                    render={({ field: { onChange, value } }) => {
+                      const invalidValue = isSubmitted && !!errors.ageMinutes;
+                      const invalidTextValue = isSubmitted && errors.ageMinutes ? errors.ageMinutes.message : undefined;
+                      const displayValue = value !== undefined && value !== null ? value : '';
+                      const numberInputProps: any = {
+                        id: 'age-minutes',
+                        label: t('minutes', 'Minutes'),
+                        value: displayValue === '' ? undefined : displayValue,
+                        onChange: (e: any, { value: newValue }: any) => {
+                          const numValue =
+                            newValue === '' || newValue === null || newValue === undefined
+                              ? undefined
+                              : Number(newValue);
+                          onChange(numValue);
+                        },
+                        invalid: invalidValue || false,
+                        invalidText: invalidTextValue,
+                        warn: false,
+                        placeholder: t('enterMinutes', 'Enter minutes'),
+                        size: 'md',
+                        disabled: isSubmitting || isEmpiDemographicsLocked,
+                        allowEmpty: true,
+                      };
+                      if (isSubmitted) {
+                        numberInputProps.min = 0;
+                        numberInputProps.max = 59;
+                      }
+                      return <NumberInput {...numberInputProps} />;
+                    }}
+                  />
+                </div>
+              </FormGroup>
+            </div>
+          </ResponsiveWrapper>
+
+          <Controller
+            name="isEstimatedDOB"
+            control={control}
+            render={({ field: { onChange, value } }) => (
+              <ResponsiveWrapper>
+                <Checkbox
+                  id="estimated-dob"
+                  labelText={t('estimated', 'Estimated')}
+                  checked={value || false}
+                  onChange={(event, { checked }) => onChange(checked)}
+                  disabled={isSubmitting || isEmpiDemographicsLocked}
+                />
+              </ResponsiveWrapper>
+            )}
+          />
+
+          <Controller
+            name="dateOfBirth"
+            control={control}
+            render={({ field: { onChange, value } }) => (
+              <ResponsiveWrapper>
+                <OpenmrsDatePicker
+                  labelText={t('selectDOB', 'Select Date of Birth')}
+                  maxDate={new Date()}
+                  value={value}
+                  invalid={isSubmitted && !!errors.dateOfBirth}
+                  invalidText={isSubmitted && errors.dateOfBirth ? errors.dateOfBirth.message : ''}
+                  onChange={(date) => {
+                    dobManuallySetRef.current = true;
+                    onChange(date);
+                  }}
+                  isDisabled={isSubmitting || isEmpiDemographicsLocked}
+                />
+              </ResponsiveWrapper>
+            )}
+          />
+
+          <FormGroup legendText={t('disabilityType', 'Disability type')}>
+            <div className={styles.disabilityTypeSection}>
+              <Controller
+                name="disabilityNone"
+                control={control}
+                render={({ field: { value, onChange } }) => (
+                  <Checkbox
+                    id="disability-none"
+                    labelText={t('disabilityTypeNone', 'No disability')}
+                    checked={!!value}
+                    onChange={(_, { checked }) => {
+                      onChange(checked);
+                      if (checked) {
+                        clearSpecificDisabilityFields();
+                      }
+                    }}
+                    disabled={isSubmitting}
                   />
                 )}
               />
-            ) : null}
-          </div>
-        </FormGroup>
-      </div>
+              <Controller
+                name="disabilityVisionLoss"
+                control={control}
+                render={({ field: { value, onChange } }) => (
+                  <Checkbox
+                    id="disability-vision-loss"
+                    labelText={t('disabilityTypeVisionLoss', 'Vision loss')}
+                    checked={!!value}
+                    onChange={(_, { checked }) => {
+                      onChange(checked);
+                      if (checked) {
+                        setValue('disabilityNone', false, { shouldDirty: true });
+                      }
+                    }}
+                    disabled={isSubmitting}
+                  />
+                )}
+              />
+              <Controller
+                name="disabilityHearingLoss"
+                control={control}
+                render={({ field: { value, onChange } }) => (
+                  <Checkbox
+                    id="disability-hearing-loss"
+                    labelText={t('disabilityTypeHearingLoss', 'Hearing loss')}
+                    checked={!!value}
+                    onChange={(_, { checked }) => {
+                      onChange(checked);
+                      if (checked) {
+                        setValue('disabilityNone', false, { shouldDirty: true });
+                      }
+                    }}
+                    disabled={isSubmitting}
+                  />
+                )}
+              />
+              <Controller
+                name="disabilityMobilityImpairment"
+                control={control}
+                render={({ field: { value, onChange } }) => (
+                  <Checkbox
+                    id="disability-mobility"
+                    labelText={t('disabilityTypeMobilityImpairment', 'Mobility impairment')}
+                    checked={!!value}
+                    onChange={(_, { checked }) => {
+                      onChange(checked);
+                      if (checked) {
+                        setValue('disabilityNone', false, { shouldDirty: true });
+                      }
+                    }}
+                    disabled={isSubmitting}
+                  />
+                )}
+              />
+              <Controller
+                name="disabilityOther"
+                control={control}
+                render={({ field: { value, onChange } }) => (
+                  <Checkbox
+                    id="disability-other"
+                    labelText={t('disabilityTypeOther', 'Other')}
+                    checked={!!value}
+                    onChange={(_, { checked }) => {
+                      onChange(checked);
+                      if (checked) {
+                        setValue('disabilityNone', false, { shouldDirty: true });
+                      } else {
+                        setValue('disabilityOtherSpecify', '', { shouldDirty: true });
+                      }
+                    }}
+                    disabled={isSubmitting}
+                  />
+                )}
+              />
+              {disabilityOther ? (
+                <Controller
+                  name="disabilityOtherSpecify"
+                  control={control}
+                  render={({ field: { onChange, value } }) => (
+                    <TextInput
+                      id="disability-other-specify"
+                      labelText={t('disabilityTypeOtherSpecify', 'If other, specify')}
+                      value={value ?? ''}
+                      onChange={(e) => onChange(e.target.value)}
+                      disabled={isSubmitting}
+                      invalid={isSubmitted && !!errors.disabilityOtherSpecify}
+                      invalidText={
+                        isSubmitted && errors.disabilityOtherSpecify ? errors.disabilityOtherSpecify.message : ''
+                      }
+                    />
+                  )}
+                />
+              ) : null}
+            </div>
+          </FormGroup>
+        </div>
 
-      <ButtonSet className={classNames({ [styles.tablet]: isTablet, [styles.desktop]: !isTablet })}>
-        <Button className={styles.button} kind="secondary" onClick={() => closeWorkspace()}>
-          {t('cancel', 'Cancel')}
-        </Button>
-        <Button className={styles.button} disabled={isSubmitting || !isDirty} kind="primary" type="submit">
-          {isSubmitting ? (
-            <InlineLoading className={styles.spinner} description={t('saving', 'Saving') + '...'} />
-          ) : (
-            <span>{t('registerPatient', 'Register Patient')}</span>
-          )}
-        </Button>
-      </ButtonSet>
-    </form>
+        <ButtonSet className={classNames({ [styles.tablet]: isTablet, [styles.desktop]: !isTablet })}>
+          <Button className={styles.button} kind="secondary" onClick={() => closeWorkspace()}>
+            {t('cancel', 'Cancel')}
+          </Button>
+          <Button
+            className={styles.button}
+            disabled={
+              isSubmitting ||
+              isConfirmSubmitting ||
+              !isDirty ||
+              (shouldBlockUnverified && Boolean(activeVerificationError))
+            }
+            kind="primary"
+            type="submit">
+            {isSubmitting || isConfirmSubmitting ? (
+              <InlineLoading className={styles.spinner} description={t('saving', 'Saving') + '...'} />
+            ) : (
+              <span>{t('registerPatient', 'Register Patient')}</span>
+            )}
+          </Button>
+        </ButtonSet>
+      </form>
+
+      {pendingRegistration ? (
+        <Modal
+          open
+          modalHeading={t('confirmFirstMrnSequenceTitle', 'Confirm Initial MRN Start Number')}
+          primaryButtonText={t('confirmAndRegisterPatient', 'Continue & Register Patient')}
+          secondaryButtonText={t('cancel', 'Cancel')}
+          onRequestClose={() => setPendingRegistration(null)}
+          onRequestSubmit={handleConfirmFirstRegistration}>
+          <p>
+            {t(
+              'confirmFirstMrnSequenceBody',
+              'This is the first patient being registered with MRN source "{{sourceName}}". Saving this patient will permanently start MRN numbering from {{startBase}} — once started, this starting number cannot be edited.',
+              getMrnSequenceLabels(pendingRegistration.resolvedConfig, t('defaultMrnSource', 'default MRN source')),
+            )}
+          </p>
+          <p style={{ marginTop: '0.75rem' }}>
+            {t(
+              'confirmFirstMrnSequenceActionHint',
+              'If your facility needs a different starting MRN, click Cancel and ask an administrator to update it in Legacy Admin (Manage Identifier Sources) before saving.',
+            )}
+          </p>
+        </Modal>
+      ) : null}
+    </>
   );
 };
 

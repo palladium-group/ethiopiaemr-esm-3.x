@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next';
 import type { FieldErrors } from 'react-hook-form';
 import type { BillingFormData } from '../billing-information.resource';
 import { SHI_ATTRIBUTE_UUIDS } from '../billing-constants';
+import { RegionZoneWoredaPickers } from './AddressComboInput';
 import styles from '../billing-information.scss';
 
 const toIsoDate = (d: unknown) => (!d ? '' : typeof d === 'string' ? d : (d as Date).toISOString().split('T')[0]);
@@ -49,6 +50,25 @@ export const ShiBillingAttributes: React.FC<ShiBillingAttributesProps> = ({ erro
           onChange={(date) => handleFieldChange(SHI_ATTRIBUTE_UUIDS.shiExpiryDate, toIsoDate(date))}
           invalid={!!shiExpiryDateError}
           invalidText={shiExpiryDateError}
+        />
+        <RegionZoneWoredaPickers
+          attributes={attributes}
+          setValue={setValue}
+          levels={[
+            [
+              SHI_ATTRIBUTE_UUIDS.shiRegion,
+              'shiRegion',
+              t('shiRegion', 'SHI Region'),
+              t('enterShiRegion', 'Enter SHI Region'),
+            ],
+            [SHI_ATTRIBUTE_UUIDS.shiZone, 'shiZone', t('shiZone', 'SHI Zone'), t('enterShiZone', 'Enter SHI Zone')],
+            [
+              SHI_ATTRIBUTE_UUIDS.shiWoreda,
+              'shiWoreda',
+              t('shiWoreda', 'SHI Woreda'),
+              t('enterShiWoreda', 'Enter SHI Woreda'),
+            ],
+          ]}
         />
       </div>
     </FormGroup>

@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { openmrsFetch, restBaseUrl, useConfig, type FetchResponse } from '@openmrs/esm-framework';
 import type { ClinicalWorkflowConfig } from '../config-schema';
 import type { QueueEntry } from '../types';
-import { getVisitPaymentModeUuid } from '../ward/bed-fee/bed-fee.utils';
+import { getVisitPaymentModeUuid } from './visit-payment-mode';
 import { usePaymentModes } from '../mru/billing-information/hooks/usePaymentModes';
 import { usePatientCardValidity } from './usePatientCardValidity';
 import { useLocationBillingExemption } from './useLocationBillingExemption';

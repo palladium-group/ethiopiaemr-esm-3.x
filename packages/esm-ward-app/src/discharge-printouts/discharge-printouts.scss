@@ -1,0 +1,133 @@
+@use '@carbon/type';
+@use '@carbon/layout';
+@use '@carbon/colors';
+
+.sectionHeader {
+  @include type.type-style('heading-02');
+}
+
+.button {
+  height: layout.$spacing-10;
+  display: flex;
+  align-content: flex-start;
+  align-items: baseline;
+  min-width: 20%;
+}
+
+.buttonSet {
+  padding: 0rem;
+  margin-top: layout.$spacing-05;
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: layout.$spacing-05;
+}
+
+.content {
+  padding: 6rem;
+  margin: 0 auto;
+  max-width: 800px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #000;
+  background-color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: layout.$spacing-06;
+
+  // Print-specific tweaks
+  @media print {
+    padding: 0.5in;
+    font-size: 12px;
+    line-height: 1.4;
+    color-adjust: exact; // prevents color fading during print
+    -webkit-print-color-adjust: exact;
+  }
+
+  // Optional: section separators
+  & + .content {
+    margin-top: 2rem;
+    border-top: 1px dashed #ccc;
+    padding-top: 1rem;
+  }
+}
+
+.header {
+  position: relative;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  font-weight: bold;
+  padding-top: layout.$spacing-05;
+  padding-bottom: layout.$spacing-05;
+  gap: layout.$spacing-03;
+  text-transform: uppercase;
+
+  & > .logo {
+    width: 100px;
+    aspect-ratio: 1;
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+}
+
+.field {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  width: 100%;
+  flex-grow: 1;
+
+  > .name {
+    margin-right: 8px;
+  }
+
+  > .value {
+    text-transform: uppercase;
+    border-bottom: 2px dotted black;
+    flex: 1;
+    line-height: 1.4;
+    display: inline-block;
+  }
+}
+
+@mixin gridByColumnCount($columns: 3, $gap: 1rem) {
+  display: grid;
+  grid-template-columns: repeat($columns, 1fr);
+  gap: $gap;
+  align-items: baseline;
+
+  @media print {
+    padding: 0;
+    gap: 0.5rem;
+    border: none;
+    grid-template-columns: repeat($columns, 1fr);
+  }
+}
+
+.txtUpper {
+  text-transform: uppercase;
+}
+
+.txtTitle {
+  text-transform: capitalize;
+}
+
+.cols4 {
+  @include gridByColumnCount(4);
+}
+
+.cols2 {
+  @include gridByColumnCount(2);
+}
+
+.cols3 {
+  @include gridByColumnCount(3);
+}
+
+.cols7 {
+  @include gridByColumnCount(7);
+}

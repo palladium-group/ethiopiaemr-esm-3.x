@@ -4,10 +4,7 @@ import { showModal, useConfig, useVisit } from '@openmrs/esm-framework';
 import { useTranslation } from 'react-i18next';
 import type { ClinicalWorkflowConfig } from '../config-schema';
 import styles from './action-button.scss';
-import {
-  useVisitWithEncounters,
-  visitHasEncounterType,
-} from '../ward/discharge-confirmation/confirm-discharge.resource';
+import { useVisitWithEncounters, visitHasEncounterType } from './confirm-discharge.resource';
 
 interface ConfirmDischargeOverflowMenuItemProps {
   patient: fhir.Patient;

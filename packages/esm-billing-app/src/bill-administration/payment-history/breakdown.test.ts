@@ -7,8 +7,8 @@ describe('breakDownBills', () => {
       uuid: 'b1',
       cashier: { uuid: 'c1', display: 'Abebe' },
       payments: [
-        { instanceType: { name: 'Cash' }, amountTendered: 30 },
-        { instanceType: { name: 'CBHI' }, amountTendered: 20 },
+        { instanceType: { name: 'Cash' }, amountTendered: 30, cashierName: 'Abebe' },
+        { instanceType: { name: 'CBHI' }, amountTendered: 20, cashierName: 'Sara' },
       ],
       lineItems: [
         { billableService: 'CBC', serviceTypeUuid: 'lab', price: 25, quantity: 2, paymentStatus: 'PAID' },
@@ -18,7 +18,7 @@ describe('breakDownBills', () => {
     {
       uuid: 'b2',
       cashier: { uuid: 'c2', display: 'Sara' },
-      payments: [{ instanceType: { name: 'Cash' }, amountTendered: 100 }],
+      payments: [{ instanceType: { name: 'Cash' }, amountTendered: 100, cashierName: 'Sara' }],
       lineItems: [{ billableService: 'X-ray', serviceTypeUuid: 'rad', price: 100, quantity: 1, paymentStatus: 'PAID' }],
     },
   ] as unknown as Array<MappedBill>;
@@ -30,10 +30,10 @@ describe('breakDownBills', () => {
     ]);
   });
 
-  it('groups bills by cashier', () => {
+  it('groups payments by who took them, not who created the bill', () => {
     expect(breakDownBills(bills, 'cashier')).toEqual([
-      { key: 'c2', label: 'Sara', bills: 1, count: 1, amount: 100 },
-      { key: 'c1', label: 'Abebe', bills: 1, count: 2, amount: 50 },
+      { key: 'Sara', label: 'Sara', bills: 2, count: 2, amount: 120 },
+      { key: 'Abebe', label: 'Abebe', bills: 1, count: 1, amount: 30 },
     ]);
   });
 

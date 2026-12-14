@@ -1,0 +1,238 @@
+import {
+  BABY_FORM_CONCEPTS,
+  CERVIX_CONCEPT,
+  LCG_ADMISSION_RUPTURED_MEMBRANES_CONCEPT,
+  LCG_CAPUT_CONCEPT_ALIAS,
+  LCG_DVE_CONCEPT,
+  LCG_FOLLOW_UP_CAPUT_NONE,
+  LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_CONCEPT,
+  LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_FIRM,
+  LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_MEDIUM,
+  LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_SOFT,
+  LCG_FOLLOW_UP_CERVIX_POSITION_ANTERIOR,
+  LCG_FOLLOW_UP_CERVIX_POSITION_ANTERIOR_ALIAS,
+  LCG_FOLLOW_UP_CERVIX_POSITION_CENTRAL,
+  LCG_FOLLOW_UP_CERVIX_POSITION_CONCEPT,
+  LCG_FOLLOW_UP_CERVIX_POSITION_POSTERIOR,
+  LCG_FOLLOW_UP_FETAL_POSITION_CEPHALIC,
+  LCG_FOLLOW_UP_FETAL_POSITION_LOA,
+  LCG_FOLLOW_UP_FETAL_POSITION_LOP,
+  LCG_FOLLOW_UP_FETAL_POSITION_LOT,
+  LCG_FOLLOW_UP_FETAL_POSITION_OA,
+  LCG_FOLLOW_UP_FETAL_POSITION_OP,
+  LCG_FOLLOW_UP_FETAL_POSITION_ROA,
+  LCG_FOLLOW_UP_FETAL_POSITION_ROP,
+  LCG_FOLLOW_UP_FETAL_POSITION_ROT,
+  LCG_FOLLOW_UP_FETAL_STATION_CONCEPT,
+  LCG_FOLLOW_UP_LENGTH_CM_CONCEPT,
+  LCG_FOLLOW_UP_LIQUOR_COLOUR,
+  LCG_FOLLOW_UP_LIQUOR_FOUL_SMELL,
+  LCG_FOLLOW_UP_MECONIUM_GRADE_1,
+  LCG_FOLLOW_UP_MECONIUM_GRADE_2,
+  LCG_FOLLOW_UP_MECONIUM_GRADE_3,
+  LCG_FOLLOW_UP_MECONIUM_GRADE_CONCEPT,
+  LCG_FOLLOW_UP_VAGINAL_WALL_CONCEPT,
+  LCG_FOLLOW_UP_VAGINAL_WALL_HOT_AND_DRY,
+  LCG_FOLLOW_UP_VAGINAL_WALL_MOIST,
+  LCG_FOLLOW_UP_VAGINAL_WALL_WARM,
+  LCG_RISK_FACTOR_ADOLESCENT_PREGNANCY_CONCEPT,
+  LCG_RISK_FACTOR_ADVANCED_AGE_CONCEPT,
+  LCG_RISK_FACTOR_CHRONIC_HYPERTENSION_CONCEPT,
+  LCG_RISK_FACTOR_COLONIZATION_CONCEPT,
+  LCG_RISK_FACTOR_CONCEPT,
+  LCG_RISK_FACTOR_MULTIPLE_GESTATION_CONCEPT,
+  LCG_RISK_FACTOR_NONE_CONCEPT,
+  LCG_RISK_FACTOR_OTHER_CONCEPT,
+  LCG_RISK_FACTOR_OTHER_SPECIFY_CONCEPT,
+  LCG_RISK_FACTOR_PRE_ECLAMPSIA_CONCEPT,
+  LCG_RISK_FACTOR_PRETERM_LABOUR_CONCEPT,
+  LCG_RUPTURE_DATE_CONCEPT,
+  LCG_RUPTURE_TIME_CONCEPT,
+  UUID_BABY_AMNIOTIC_BLOOD,
+  UUID_BABY_AMNIOTIC_CLEAR,
+  UUID_BABY_AMNIOTIC_FLUID,
+  UUID_BABY_AMNIOTIC_MECONIUM,
+  UUID_BABY_CAPUT,
+  UUID_BABY_FETAL_POSITION,
+  UUID_BABY_MOULDING,
+  UUID_NO,
+  UUID_URINE_ONE_PLUS,
+  UUID_URINE_THREE_PLUS,
+  UUID_URINE_TWO_PLUS,
+  UUID_YES,
+} from '../types';
+import { LCG_ADMISSION_RISK_FACTOR_CODE } from './admission-form.constants';
+
+export const LCG_DVE_CONCEPT_UUID = LCG_DVE_CONCEPT;
+export const LCG_CAPUT_CONCEPT_UUID_ALIAS = LCG_CAPUT_CONCEPT_ALIAS;
+export const LCG_RUPTURE_DATE_CONCEPT_UUID = LCG_RUPTURE_DATE_CONCEPT;
+export const LCG_RUPTURE_TIME_CONCEPT_UUID = LCG_RUPTURE_TIME_CONCEPT;
+export const LCG_RISK_FACTOR_CONCEPT_UUID = LCG_RISK_FACTOR_CONCEPT;
+export const LCG_RISK_FACTOR_OTHER_SPECIFY_CONCEPT_UUID = LCG_RISK_FACTOR_OTHER_SPECIFY_CONCEPT;
+
+export const LCG_RISK_FACTOR_ANSWER_CONCEPTS = {
+  chronicHypertension: LCG_RISK_FACTOR_CHRONIC_HYPERTENSION_CONCEPT,
+  preEclampsia: LCG_RISK_FACTOR_PRE_ECLAMPSIA_CONCEPT,
+  advancedAge: LCG_RISK_FACTOR_ADVANCED_AGE_CONCEPT,
+  adolescentPregnancy: LCG_RISK_FACTOR_ADOLESCENT_PREGNANCY_CONCEPT,
+  pretermLabour: LCG_RISK_FACTOR_PRETERM_LABOUR_CONCEPT,
+  multipleGestation: LCG_RISK_FACTOR_MULTIPLE_GESTATION_CONCEPT,
+  colonization: LCG_RISK_FACTOR_COLONIZATION_CONCEPT,
+  none: LCG_RISK_FACTOR_NONE_CONCEPT,
+  other: LCG_RISK_FACTOR_OTHER_CONCEPT,
+} as const;
+
+export const LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS = {
+  digitalVaginalExamination: LCG_DVE_CONCEPT_UUID,
+  time: BABY_FORM_CONCEPTS.time,
+  cervicalDilatation: CERVIX_CONCEPT,
+  vaginalWall: LCG_FOLLOW_UP_VAGINAL_WALL_CONCEPT,
+  cervixPosition: LCG_FOLLOW_UP_CERVIX_POSITION_CONCEPT,
+  cervicalConsistency: LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_CONCEPT,
+  lengthCm: LCG_FOLLOW_UP_LENGTH_CM_CONCEPT,
+  fetalStation: LCG_FOLLOW_UP_FETAL_STATION_CONCEPT,
+  fetalPosition: UUID_BABY_FETAL_POSITION,
+  ruptured: LCG_ADMISSION_RUPTURED_MEMBRANES_CONCEPT,
+  rupturedDate: LCG_RUPTURE_DATE_CONCEPT_UUID,
+  rupturedTime: LCG_RUPTURE_TIME_CONCEPT_UUID,
+  liquor: UUID_BABY_AMNIOTIC_FLUID,
+  meconiumGrade: LCG_FOLLOW_UP_MECONIUM_GRADE_CONCEPT,
+  caput: UUID_BABY_CAPUT,
+  moulding: UUID_BABY_MOULDING,
+  riskFactor: LCG_RISK_FACTOR_CONCEPT_UUID,
+  riskFactorOtherText: LCG_RISK_FACTOR_OTHER_SPECIFY_CONCEPT_UUID,
+} as const;
+
+export const LCG_FOLLOW_UP_RISK_FACTOR_OPTIONS = [
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.chronicHypertension,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.chronicHypertension,
+    labelKey: 'chronicHypertension',
+    labelDefault: 'Chronic hypertension',
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.preEclampsia,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.preEclampsia,
+    labelKey: 'preEclampsia',
+    labelDefault: 'Pre-eclampsia',
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.advancedAge,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.advancedAge,
+    labelKey: 'advancedAge',
+    labelDefault: "Woman's advanced age",
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.adolescentPregnancy,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.adolescentPregnancy,
+    labelKey: 'adolescentPregnancy',
+    labelDefault: 'Adolescent pregnancy',
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.multipleGestation,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.multipleGestation,
+    labelKey: 'multipleGestation',
+    labelDefault: 'Multiple gestation',
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.colonization,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.colonization,
+    labelKey: 'colonization',
+    labelDefault: 'Colonization',
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.other,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.other,
+    labelKey: 'other',
+    labelDefault: 'Other',
+  },
+  {
+    id: LCG_ADMISSION_RISK_FACTOR_CODE.none,
+    conceptUuid: LCG_RISK_FACTOR_ANSWER_CONCEPTS.none,
+    labelKey: 'none',
+    labelDefault: 'None',
+  },
+] as const;
+
+export const LCG_LABOUR_ADMISSION_FOLLOW_UP_MARKER_CONCEPTS = [
+  LCG_DVE_CONCEPT_UUID,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.time,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.cervicalDilatation,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.vaginalWall,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.cervixPosition,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.cervicalConsistency,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.lengthCm,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.fetalStation,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.fetalPosition,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.liquor,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.caput,
+  LCG_CAPUT_CONCEPT_UUID_ALIAS,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.moulding,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.meconiumGrade,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.ruptured,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.rupturedDate,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.rupturedTime,
+  LCG_LABOUR_ADMISSION_FOLLOW_UP_CONCEPTS.riskFactor,
+] as const;
+
+export const LCG_LABOUR_ADMISSION_FOLLOW_UP_OPTIONS = {
+  vaginalWall: [
+    { value: LCG_FOLLOW_UP_VAGINAL_WALL_WARM, labelKey: 'warm', labelDefault: 'Warm' },
+    { value: LCG_FOLLOW_UP_VAGINAL_WALL_MOIST, labelKey: 'moist', labelDefault: 'Moist' },
+    { value: LCG_FOLLOW_UP_VAGINAL_WALL_HOT_AND_DRY, labelKey: 'hotAndDry', labelDefault: 'Hot and dry' },
+  ],
+  cervixPosition: [
+    { value: LCG_FOLLOW_UP_CERVIX_POSITION_POSTERIOR, labelKey: 'posterior', labelDefault: 'Posterior' },
+    { value: LCG_FOLLOW_UP_CERVIX_POSITION_CENTRAL, labelKey: 'central', labelDefault: 'Central' },
+    { value: LCG_FOLLOW_UP_CERVIX_POSITION_ANTERIOR, labelKey: 'anterior', labelDefault: 'Anterior' },
+  ],
+  cervixPositionAnteriorAliases: [LCG_FOLLOW_UP_CERVIX_POSITION_ANTERIOR_ALIAS] as const,
+  cervicalConsistency: [
+    { value: LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_FIRM, labelKey: 'firm', labelDefault: 'Firm' },
+    { value: LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_MEDIUM, labelKey: 'medium', labelDefault: 'Medium' },
+    { value: LCG_FOLLOW_UP_CERVICAL_CONSISTENCY_SOFT, labelKey: 'soft', labelDefault: 'Soft' },
+  ],
+  fetalPosition: [
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_CEPHALIC, labelKey: 'cephalic', labelDefault: 'Cephalic' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_ROA, labelKey: 'roa', labelDefault: 'ROA' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_LOA, labelKey: 'loa', labelDefault: 'LOA' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_LOP, labelKey: 'lop', labelDefault: 'LOP' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_ROP, labelKey: 'rop', labelDefault: 'ROP' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_LOT, labelKey: 'lot', labelDefault: 'LOT' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_ROT, labelKey: 'rot', labelDefault: 'ROT' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_OA, labelKey: 'oa', labelDefault: 'OA' },
+    { value: LCG_FOLLOW_UP_FETAL_POSITION_OP, labelKey: 'op', labelDefault: 'OP' },
+  ],
+  ruptured: [
+    { value: UUID_YES, labelKey: 'yes', labelDefault: 'Yes' },
+    { value: UUID_NO, labelKey: 'no', labelDefault: 'No' },
+  ],
+  liquor: [
+    { value: LCG_FOLLOW_UP_LIQUOR_COLOUR, labelKey: 'colour', labelDefault: 'Colour' },
+    { value: UUID_BABY_AMNIOTIC_CLEAR, labelKey: 'clear', labelDefault: 'Clear' },
+    { value: UUID_BABY_AMNIOTIC_MECONIUM, labelKey: 'meconium', labelDefault: 'Meconium' },
+    { value: UUID_BABY_AMNIOTIC_BLOOD, labelKey: 'bloodStained', labelDefault: 'Blood stained' },
+    { value: LCG_FOLLOW_UP_LIQUOR_FOUL_SMELL, labelKey: 'foulSmell', labelDefault: 'Foul Smell' },
+  ],
+  meconiumGrade: [
+    { value: LCG_FOLLOW_UP_MECONIUM_GRADE_1, labelKey: 'grade1', labelDefault: 'Grade 1' },
+    { value: LCG_FOLLOW_UP_MECONIUM_GRADE_2, labelKey: 'grade2', labelDefault: 'Grade 2' },
+    { value: LCG_FOLLOW_UP_MECONIUM_GRADE_3, labelKey: 'grade3', labelDefault: 'Grade 3' },
+  ],
+  caput: [
+    { value: LCG_FOLLOW_UP_CAPUT_NONE, labelKey: 'blank', labelDefault: 'None' },
+    { value: UUID_URINE_ONE_PLUS, labelKey: 'plusOne', labelDefault: '+' },
+    { value: UUID_URINE_TWO_PLUS, labelKey: 'plusTwo', labelDefault: '++' },
+    { value: UUID_URINE_THREE_PLUS, labelKey: 'plusThree', labelDefault: '+++' },
+  ],
+  moulding: [
+    { value: LCG_FOLLOW_UP_CAPUT_NONE, labelKey: 'blank', labelDefault: 'None' },
+    { value: UUID_URINE_ONE_PLUS, labelKey: 'plusOne', labelDefault: '+' },
+    { value: UUID_URINE_TWO_PLUS, labelKey: 'plusTwo', labelDefault: '++' },
+    { value: UUID_URINE_THREE_PLUS, labelKey: 'plusThree', labelDefault: '+++' },
+  ],
+} as const;
+
+export const LCG_MIN_CERVICAL_DILATATION_CM = 5;
+
+export const LIQUOR_MECONIUM_CONCEPT_UUID = UUID_BABY_AMNIOTIC_MECONIUM;
