@@ -11,7 +11,7 @@ import {
   type Patient,
 } from '@openmrs/esm-framework';
 import { useQueueLocations, useQueuePriorities, useQueues, useMutateQueueEntries } from '../queue-entries.resource';
-import { postQueueEntry, setAssignedQueueVisitAttribute } from '../../triage/triage-queue-assignment.resource';
+import { postAtomicQueueAssignment, useActivePatientQueueEntries } from '../../triage/triage-queue-assignment.resource';
 
 jest.mock('@openmrs/esm-framework', () => ({
   ...jest.requireActual('@openmrs/esm-framework'),
@@ -36,10 +36,11 @@ jest.mock('../queue-entries.resource', () => ({
 }));
 
 jest.mock('../../triage/triage-queue-assignment.resource', () => ({
+  ...jest.requireActual('../../triage/triage-queue-assignment.resource'),
   getErrorMessage: jest.fn((e) => e?.message ?? 'Error'),
   isDuplicateQueueEntryError: jest.fn(() => false),
-  postQueueEntry: jest.fn(),
-  setAssignedQueueVisitAttribute: jest.fn(),
+  postAtomicQueueAssignment: jest.fn(),
+  useActivePatientQueueEntries: jest.fn(),
 }));
 
 const mockUseConfig = useConfig as jest.Mock;
@@ -50,8 +51,9 @@ const mockUseQueueLocations = useQueueLocations as jest.Mock;
 const mockUseQueuePriorities = useQueuePriorities as jest.Mock;
 const mockUseQueues = useQueues as jest.Mock;
 const mockUseMutateQueueEntries = useMutateQueueEntries as jest.Mock;
-const mockPostQueueEntry = postQueueEntry as jest.Mock;
-const mockSetAssignedQueueVisitAttribute = setAssignedQueueVisitAttribute as jest.Mock;
+const mockUseActivePatientQueueEntries = useActivePatientQueueEntries as jest.Mock;
+const mockPostAtomicQueueAssignment = postAtomicQueueAssignment as jest.Mock;
+const mockShowSnackbar = showSnackbar as jest.Mock;
 
 const mockPatient: Patient = {
   id: 'patient-789',
@@ -76,8 +78,14 @@ describe('CreateQueueEntryWorkspace', () => {
     mockUsePatient.mockReturnValue({ patient: mockPatient, isLoading: false });
     mockUseVisit.mockReturnValue({ activeVisit: mockVisit, isLoading: false, error: null });
     mockUseMutateQueueEntries.mockReturnValue({ mutateQueueEntries });
-    mockPostQueueEntry.mockResolvedValue({});
-    mockSetAssignedQueueVisitAttribute.mockResolvedValue({});
+    mockUseActivePatientQueueEntries.mockReturnValue({
+      activeQueueEntries: [],
+      activeQueueDisplay: null,
+      isLoading: false,
+    });
+    mockPostAtomicQueueAssignment.mockResolvedValue({
+      data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [] },
+    });
 
     mockUseConfig.mockImplementation((opts?: { externalModuleName?: string }) => {
       if (opts?.externalModuleName === '@openmrs/esm-service-queues-app') {
@@ -214,21 +222,19 @@ describe('CreateQueueEntryWorkspace', () => {
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(mockPostQueueEntry).toHaveBeenCalledWith(
-        'visit-123',
-        'queue-special-service',
-        'patient-789',
-        'priority-normal-uuid',
-        'status-default-uuid',
-        0, // Normal priority
-        'loc-norm-1',
-        'attr-queue-number',
-      );
-      expect(mockSetAssignedQueueVisitAttribute).toHaveBeenCalledWith(
-        mockVisit,
-        'attr-assigned-queue-uuid',
-        'loc-norm-1',
-      );
+      expect(mockPostAtomicQueueAssignment).toHaveBeenCalledWith({
+        visitUuid: 'visit-123',
+        queueUuid: 'queue-special-service',
+        patientUuid: 'patient-789',
+        priorityUuid: 'priority-normal-uuid',
+        statusUuid: 'status-default-uuid',
+        sortWeight: 0, // Normal priority
+        locationUuid: 'loc-norm-1',
+        visitQueueNumberAttributeTypeUuid: 'attr-queue-number',
+        assignedQueueVisitAttributeTypeUuid: 'attr-assigned-queue-uuid',
+        idempotencyKey: expect.any(String),
+        expectedActiveQueueEntryUuids: [],
+      });
       expect(closeWorkspace).toHaveBeenCalledWith({ closeWindow: true, discardUnsavedChanges: true });
     });
   });
@@ -259,16 +265,143 @@ describe('CreateQueueEntryWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /add patient to queue/i }));
 
     await waitFor(() => {
-      expect(mockPostQueueEntry).toHaveBeenCalledWith(
-        'visit-123',
-        'queue-em-service',
-        'patient-789',
-        'priority-emergency-uuid',
-        'status-default-uuid',
-        1, // Emergency sortWeight
-        'loc-em-1',
-        'attr-queue-number',
-      );
+      expect(mockPostAtomicQueueAssignment).toHaveBeenCalledWith({
+        visitUuid: 'visit-123',
+        queueUuid: 'queue-em-service',
+        patientUuid: 'patient-789',
+        priorityUuid: 'priority-emergency-uuid',
+        statusUuid: 'status-default-uuid',
+        sortWeight: 1, // Emergency sortWeight
+        locationUuid: 'loc-em-1',
+        visitQueueNumberAttributeTypeUuid: 'attr-queue-number',
+        assignedQueueVisitAttributeTypeUuid: 'attr-assigned-queue-uuid',
+        idempotencyKey: expect.any(String),
+        expectedActiveQueueEntryUuids: [],
+      });
     });
+  });
+
+  it('warns and submits an atomic reassignment request when patient is already in an active queue', async () => {
+    const existingEntry = {
+      uuid: 'qe-existing-1',
+      startedAt: '2026-12-10T08:00:00.000Z',
+      endedAt: null,
+      queue: {
+        uuid: 'queue-norm-service',
+        name: 'General Doctor Service',
+        location: { uuid: 'loc-norm-1', name: 'General OPD Room' },
+      },
+    };
+    mockUseActivePatientQueueEntries.mockReturnValue({
+      activeQueueEntries: [existingEntry],
+      activeQueueDisplay: 'General Doctor Service (General OPD Room)',
+      isLoading: false,
+    });
+    mockPostAtomicQueueAssignment.mockResolvedValue({
+      data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [existingEntry] },
+    });
+
+    render(
+      <CreateQueueEntryWorkspace
+        closeWorkspace={closeWorkspace}
+        launchChildWorkspace={launchChildWorkspace}
+        workspaceProps={{ selectedPatientUuid: 'patient-789' }}
+      />,
+    );
+
+    expect(screen.getByText('Patient is already in a queue')).toBeInTheDocument();
+    expect(screen.getByText(/currently assigned to general doctor service \(general opd room\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Emergency' }));
+    fireEvent.click(screen.getByRole('button', { name: /select a queue location/i }));
+    fireEvent.click(screen.getByRole('option', { name: /emergency room/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'queue-em-service' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+    await waitFor(() => {
+      expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(1);
+      expect(mockPostAtomicQueueAssignment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          idempotencyKey: expect.any(String),
+          expectedActiveQueueEntryUuids: ['qe-existing-1'],
+        }),
+      );
+      expect(mockShowSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'success',
+          title: 'Patient reassigned to queue',
+        }),
+      );
+      expect(closeWorkspace).toHaveBeenCalledWith({ closeWindow: true, discardUnsavedChanges: true });
+    });
+  });
+
+  it('refreshes queue entries, shows a warning, and keeps workspace open on 409 conflict', async () => {
+    const existingEntry = {
+      uuid: 'qe-existing-1',
+      startedAt: '2026-12-10T08:00:00.000Z',
+      endedAt: null,
+      queue: {
+        uuid: 'queue-norm-service',
+        name: 'General Doctor Service',
+        location: { uuid: 'loc-norm-1', name: 'General OPD Room' },
+      },
+    };
+    mockUseActivePatientQueueEntries.mockReturnValue({
+      activeQueueEntries: [existingEntry],
+      activeQueueDisplay: 'General Doctor Service (General OPD Room)',
+      isLoading: false,
+    });
+    mockPostAtomicQueueAssignment
+      .mockRejectedValueOnce({ response: { status: 409 }, message: 'Active queue changed' })
+      .mockResolvedValueOnce({
+        data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [existingEntry] },
+      });
+
+    render(
+      <CreateQueueEntryWorkspace
+        closeWorkspace={closeWorkspace}
+        launchChildWorkspace={launchChildWorkspace}
+        workspaceProps={{ selectedPatientUuid: 'patient-789' }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Emergency' }));
+    fireEvent.click(screen.getByRole('button', { name: /select a queue location/i }));
+    fireEvent.click(screen.getByRole('option', { name: /emergency room/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'queue-em-service' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+    await waitFor(() => {
+      expect(mutateQueueEntries).toHaveBeenCalledTimes(1);
+      expect(mockShowSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'warning',
+          title: 'Queue assignment changed',
+        }),
+      );
+      expect(closeWorkspace).not.toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /reassign patient to queue/i }));
+
+    await waitFor(() => {
+      expect(mockPostAtomicQueueAssignment).toHaveBeenCalledTimes(2);
+      expect(closeWorkspace).toHaveBeenCalledWith({ closeWindow: true, discardUnsavedChanges: true });
+    });
+
+    expect(mockPostAtomicQueueAssignment.mock.calls[1][0].idempotencyKey).not.toBe(
+      mockPostAtomicQueueAssignment.mock.calls[0][0].idempotencyKey,
+    );
   });
 });

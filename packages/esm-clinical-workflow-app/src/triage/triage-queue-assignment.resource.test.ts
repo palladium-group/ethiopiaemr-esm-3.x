@@ -1,6 +1,12 @@
 import { openmrsFetch, restBaseUrl, type Visit } from '@openmrs/esm-framework';
+import type { QueueEntry } from '../types';
 import {
   buildTriageAssignmentCountUrl,
+  formatQueueEntriesDisplay,
+  formatQueueEntryDisplay,
+  getErrorMessage,
+  isQueueAssignmentConflictError,
+  postAtomicQueueAssignment,
   queueOptionLabel,
   setAssignedQueueVisitAttribute,
 } from './triage-queue-assignment.resource';
@@ -140,5 +146,160 @@ describe('setAssignedQueueVisitAttribute', () => {
         }),
       }),
     );
+  });
+});
+
+describe('formatQueueEntryDisplay and formatQueueEntriesDisplay', () => {
+  it('formats queue name and location without duplicating location name', () => {
+    expect(
+      formatQueueEntryDisplay({
+        uuid: 'qe-1',
+        queue: { name: 'Adult OPD', location: { name: 'OPD Room 1' } },
+      } as QueueEntry),
+    ).toBe('Adult OPD (OPD Room 1)');
+
+    expect(
+      formatQueueEntryDisplay({
+        uuid: 'qe-2',
+        queue: { name: 'Emergency Triage', location: { name: 'Emergency' } },
+      } as QueueEntry),
+    ).toBe('Emergency Triage');
+  });
+
+  it('deduplicates and joins multiple active queue entry labels', () => {
+    const label = formatQueueEntriesDisplay([
+      { uuid: 'qe-1', queue: { name: 'Adult OPD', location: { name: 'OPD Room 1' } } } as QueueEntry,
+      { uuid: 'qe-2', queue: { name: 'Emergency', location: { name: 'Red Room' } } } as QueueEntry,
+      { uuid: 'qe-3', queue: { name: 'Adult OPD', location: { name: 'OPD Room 1' } } } as QueueEntry,
+    ]);
+
+    expect(label).toBe('Adult OPD (OPD Room 1), Emergency (Red Room)');
+  });
+});
+
+describe('postAtomicQueueAssignment', () => {
+  beforeEach(() => {
+    mockedOpenmrsFetch.mockReset();
+    mockedOpenmrsFetch.mockResolvedValue({
+      ok: true,
+      data: { queueEntry: { uuid: 'qe-new' }, removedQueueEntries: [] },
+    } as never);
+  });
+
+  it('posts a single atomic queue assignment request with optional fields', async () => {
+    await postAtomicQueueAssignment({
+      visitUuid: 'visit-1',
+      patientUuid: 'patient-1',
+      queueUuid: 'queue-2',
+      locationUuid: 'loc-2',
+      priorityUuid: 'pri-1',
+      statusUuid: 'st-1',
+      sortWeight: 1,
+      visitQueueNumberAttributeTypeUuid: 'attr-queue-num',
+      assignedQueueVisitAttributeTypeUuid: ASSIGNED_QUEUE_ATTRIBUTE_TYPE_UUID,
+      idempotencyKey: '11111111-1111-4111-8111-111111111111',
+      expectedActiveQueueEntryUuids: ['qe-old-1'],
+    });
+
+    expect(mockedOpenmrsFetch).toHaveBeenCalledTimes(1);
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(
+      `${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`,
+      expect.objectContaining({
+        method: 'POST',
+        body: {
+          visitUuid: 'visit-1',
+          patientUuid: 'patient-1',
+          queueUuid: 'queue-2',
+          locationUuid: 'loc-2',
+          priorityUuid: 'pri-1',
+          statusUuid: 'st-1',
+          sortWeight: 1,
+          visitQueueNumberAttributeTypeUuid: 'attr-queue-num',
+          assignedQueueVisitAttributeTypeUuid: ASSIGNED_QUEUE_ATTRIBUTE_TYPE_UUID,
+          idempotencyKey: '11111111-1111-4111-8111-111111111111',
+          expectedActiveQueueEntryUuids: ['qe-old-1'],
+        },
+      }),
+    );
+  });
+
+  it('forwards an empty expectedActiveQueueEntryUuids array when provided', async () => {
+    await postAtomicQueueAssignment({
+      visitUuid: 'visit-1',
+      patientUuid: 'patient-1',
+      queueUuid: 'queue-2',
+      locationUuid: 'loc-2',
+      priorityUuid: 'pri-1',
+      statusUuid: 'st-1',
+      sortWeight: 0,
+      expectedActiveQueueEntryUuids: [],
+    });
+
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(
+      `${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`,
+      expect.objectContaining({
+        method: 'POST',
+        body: {
+          visitUuid: 'visit-1',
+          patientUuid: 'patient-1',
+          queueUuid: 'queue-2',
+          locationUuid: 'loc-2',
+          priorityUuid: 'pri-1',
+          statusUuid: 'st-1',
+          sortWeight: 0,
+          expectedActiveQueueEntryUuids: [],
+        },
+      }),
+    );
+  });
+
+  it('omits optional attribute type uuids when not configured', async () => {
+    await postAtomicQueueAssignment({
+      visitUuid: 'visit-1',
+      patientUuid: 'patient-1',
+      queueUuid: 'queue-2',
+      locationUuid: 'loc-2',
+      priorityUuid: 'pri-1',
+      statusUuid: 'st-1',
+      sortWeight: 0,
+    });
+
+    expect(mockedOpenmrsFetch).toHaveBeenCalledWith(
+      `${restBaseUrl}/ethiopiaemrcustommodule/queue-assignment`,
+      expect.objectContaining({
+        method: 'POST',
+        body: {
+          visitUuid: 'visit-1',
+          patientUuid: 'patient-1',
+          queueUuid: 'queue-2',
+          locationUuid: 'loc-2',
+          priorityUuid: 'pri-1',
+          statusUuid: 'st-1',
+          sortWeight: 0,
+        },
+      }),
+    );
+  });
+});
+
+describe('getErrorMessage', () => {
+  it('prefers responseBody.error.message when present', () => {
+    expect(
+      getErrorMessage({
+        message: 'Bad Request',
+        responseBody: { error: { message: 'Visit does not belong to patient' } },
+      }),
+    ).toBe('Visit does not belong to patient');
+    expect(getErrorMessage({ message: 'Network error' })).toBe('Network error');
+  });
+});
+
+describe('isQueueAssignmentConflictError', () => {
+  it('detects HTTP 409 errors on either top-level status or response.status', () => {
+    expect(isQueueAssignmentConflictError({ status: 409 })).toBe(true);
+    expect(isQueueAssignmentConflictError({ response: { status: 409 } })).toBe(true);
+    expect(isQueueAssignmentConflictError({ status: 400 })).toBe(false);
+    expect(isQueueAssignmentConflictError(new Error('Network error'))).toBe(false);
+    expect(isQueueAssignmentConflictError(null)).toBe(false);
   });
 });
