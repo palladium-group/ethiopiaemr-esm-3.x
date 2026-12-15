@@ -230,7 +230,7 @@ describe('handlePictEncounterSaved', () => {
     expect(mutatePictWorklist).toHaveBeenCalled();
   });
 
-  it('does not book a second appointment when a later one is already scheduled', async () => {
+  it('does not book a second appointment when one is already booked on the retest date', async () => {
     serve({
       appointments: [
         retestAppointment('old', 'Cancelled', '2026-11-20T08:30:00Z'),
@@ -244,6 +244,107 @@ describe('handlePictEncounterSaved', () => {
     expect(statusChangeCalls()).toHaveLength(0);
     expect(mockShowSnackbar).toHaveBeenCalledWith(expect.objectContaining({ kind: 'info' }));
     expect(mutatePictWorklist).toHaveBeenCalled();
+  });
+
+  it('books the retest date even when another retest is booked on a different date', async () => {
+    serve({ appointments: [retestAppointment('other-date', 'Scheduled', '2027-01-05T08:30:00Z')] });
+
+    await handlePictEncounterSaved({ encounter: inconclusiveEncounter, patientUuid: 'patient-1', pict });
+
+    expect(bookingCalls()).toHaveLength(1);
+    expect(bookingCalls()[0][1].body.startDateTime).toBe('2026-12-24T08:30:00.000+0000');
+    expect(mockShowSnackbar).toHaveBeenCalledWith(expect.objectContaining({ kind: 'success' }));
+  });
+
+  describe('when an existing PICT form is edited', () => {
+    const appointmentCalls = () => callsTo((url) => url.includes('/appointments') || url.endsWith('/appointment'));
+
+    it('leaves appointments untouched when the result and retest date did not change (e.g. a note)', async () => {
+      serve({ appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')] });
+
+      await handlePictEncounterSaved({
+        encounter: negativeEncounter,
+        previousEncounter: negativeEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+      await handlePictEncounterSaved({
+        encounter: inconclusiveEncounter,
+        previousEncounter: inconclusiveEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(appointmentCalls()).toHaveLength(0);
+      expect(mutatePictWorklist).toHaveBeenCalled();
+    });
+
+    it('completes due appointments when the edit adds the first result', async () => {
+      serve({ appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')] });
+
+      await handlePictEncounterSaved({
+        encounter: negativeEncounter,
+        previousEncounter: encounterWith(obs(pict.consentConceptUuid, { uuid: pict.consentDeclinedAnswerConceptUuid })),
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(statusChangeCalls().map(([url]) => url)).toEqual([
+        expect.stringContaining('/appointments/due/status-change'),
+      ]);
+    });
+
+    it('books a retest, without completing anything, when the edit changes the result to inconclusive', async () => {
+      serve({ appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')] });
+
+      await handlePictEncounterSaved({
+        encounter: inconclusiveEncounter,
+        previousEncounter: negativeEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(statusChangeCalls()).toHaveLength(0);
+      expect(bookingCalls()).toHaveLength(1);
+    });
+
+    it('books the new date and warns about the old appointment when the retest date is changed', async () => {
+      serve({ appointments: [retestAppointment('old-date', 'Scheduled', '2026-12-24T08:30:00Z')] });
+
+      await handlePictEncounterSaved({
+        encounter: encounterWith(
+          obs(pict.finalResultConceptUuid, { uuid: pict.inconclusiveConceptUuid }),
+          obs(pict.retestDateConceptUuid, '2026-12-28T00:00:00.000+0000'),
+        ),
+        previousEncounter: inconclusiveEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(statusChangeCalls()).toHaveLength(0);
+      expect(bookingCalls()).toHaveLength(1);
+      expect(bookingCalls()[0][1].body.startDateTime).toBe('2026-12-28T08:30:00.000+0000');
+      expect(mockShowSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'warning', title: 'Check the old retest appointment' }),
+      );
+    });
+
+    it('warns about the booked retest when the edit changes an inconclusive result', async () => {
+      serve({ appointments: [retestAppointment('booked', 'Scheduled', '2026-12-24T08:30:00Z')] });
+
+      await handlePictEncounterSaved({
+        encounter: negativeEncounter,
+        previousEncounter: inconclusiveEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(statusChangeCalls()).toHaveLength(0);
+      expect(bookingCalls()).toHaveLength(0);
+      expect(mockShowSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'warning', title: 'Check the old retest appointment' }),
+      );
+    });
   });
 
   it('completes open retest appointments due today or earlier and leaves later ones', async () => {
@@ -382,8 +483,13 @@ describe('launchPictForm', () => {
 
   it('opens the PICT form on the active visit, editing today’s encounter when given', async () => {
     mockGetCurrentVisit.mockResolvedValue(visit);
+    const savedObs = [obs(pict.finalResultConceptUuid, { uuid: pict.negativeConceptUuid })];
+    mockOpenmrsFetch.mockReset();
+    mockOpenmrsFetch.mockResolvedValue({ data: { uuid: 'enc-9', obs: savedObs } });
 
     await launchPictForm({ patientUuid: 'patient-1', pict, encounterUuid: 'enc-9' });
+
+    expect(mockOpenmrsFetch).toHaveBeenCalledWith(expect.stringContaining('/encounter/enc-9?v=custom:'));
 
     expect(mockLaunchWorkspace2).toHaveBeenCalledWith(
       'clinical-workflow-patient-form-entry-workspace',
@@ -395,6 +501,13 @@ describe('launchPictForm', () => {
       }),
       expect.objectContaining({ patientUuid: 'patient-1', visitContext: visit }),
     );
+
+    // Saving the edited form compares it with the encounter as it was: a note-only edit touches no appointments.
+    const { handlePostResponse } = mockLaunchWorkspace2.mock.calls[0][1];
+    mockOpenmrsFetch.mockClear();
+    await handlePostResponse(encounterWith(...savedObs));
+    expect(mockOpenmrsFetch.mock.calls.filter(([url]) => String(url).includes('appointment'))).toHaveLength(0);
+    mockOpenmrsFetch.mockReset();
   });
 
   it('asks to start a visit when the patient has none, then starts an outpatient visit and opens the form', async () => {

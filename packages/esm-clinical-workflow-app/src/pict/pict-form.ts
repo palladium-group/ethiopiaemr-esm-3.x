@@ -197,21 +197,34 @@ async function recordSameDayTest(encounter: Encounter, patientUuid: string, pict
   });
 }
 
+const isSameDay = (a?: string | number, b?: string | number) =>
+  a != null && b != null && dayjs(a).isSame(dayjs(b), 'day');
+
+const appointmentDate = (appointment: AppointmentSummary) =>
+  appointment.startDateTime ? formatDate(new Date(appointment.startDateTime), { time: false }) : '';
+
 /**
  * After the PICT form is saved:
  * - when a result is recorded, saves whether the test was done on the day triage sent the patient;
- * - when a result is recorded, marks the patient's open PICT Retest appointments due today or earlier
- *   as Completed (the retest has been done, even if the patient came late);
- * - for an inconclusive result, books the next PICT Retest appointment unless a later one is already booked;
+ * - when a test is newly recorded (first save, or an edit that adds the first result), marks the patient's open
+ *   PICT Retest appointments due today or earlier as Completed (the retest has been done, even if the patient
+ *   came late);
+ * - when the result is newly inconclusive or its retest date changed, books a PICT Retest appointment on the retest
+ *   date unless one is already booked on that date;
+ * - an edit that changes nothing about the result or retest date (e.g. a note) leaves appointments untouched;
  * - refreshes the PICT worklist.
+ *
+ * @param previousEncounter the encounter as it was before an edit; undefined for a new encounter.
  */
 export async function handlePictEncounterSaved({
   encounter,
+  previousEncounter,
   patientUuid,
   pict,
   locationUuid,
 }: {
   encounter: Encounter;
+  previousEncounter?: Pick<Encounter, 'obs'>;
   patientUuid: string;
   pict: PictConfig;
   locationUuid?: string;
@@ -236,39 +249,65 @@ export async function handlePictEncounterSaved({
     });
   }
 
+  const isEdit = previousEncounter !== undefined;
+  const isNewTest = !isEdit || !hasFinalResult(previousEncounter, pict);
+  const retestDate = getInconclusiveRetestDate(encounter, pict);
+  const previousRetestDate = isEdit ? getInconclusiveRetestDate(previousEncounter, pict) : undefined;
+  const needsRetestBooking = Boolean(retestDate) && (isNewTest || !isSameDay(retestDate, previousRetestDate));
+  const previousRetestDropped = Boolean(previousRetestDate) && !isSameDay(retestDate, previousRetestDate);
+
   try {
-    if (!pict.retestAppointmentServiceUuid) {
+    if (!pict.retestAppointmentServiceUuid || (!isNewTest && !needsRetestBooking && !previousRetestDropped)) {
       return;
     }
 
     const openAppointments = await findOpenRetestAppointments(patientUuid, pict);
-    const endOfToday = dayjs().endOf('day');
-    const isLater = (appointment: AppointmentSummary) =>
-      Boolean(appointment.startDateTime) && dayjs(appointment.startDateTime).isAfter(endOfToday);
 
-    const failedToComplete = await completeAppointments(
-      openAppointments.filter((appointment) => !isLater(appointment)),
-    );
-    if (failedToComplete > 0) {
+    if (isNewTest) {
+      const endOfToday = dayjs().endOf('day');
+      const failedToComplete = await completeAppointments(
+        openAppointments.filter(
+          (appointment) => !appointment.startDateTime || !dayjs(appointment.startDateTime).isAfter(endOfToday),
+        ),
+      );
+      if (failedToComplete > 0) {
+        showSnackbar({
+          kind: 'warning',
+          isLowContrast: true,
+          title: translateFrom(moduleName, 'pictRetestCompleteFailed', 'Retest appointment not closed'),
+          subtitle: translateFrom(
+            moduleName,
+            'pictRetestCompleteFailedDetail',
+            "Mark the patient's PICT retest appointment as completed from the Appointments page.",
+          ),
+        });
+      }
+    }
+
+    // An edit moved or removed the retest: the appointment booked for the old date is left for the user to change.
+    const outdated = previousRetestDropped
+      ? openAppointments.find((appointment) => isSameDay(appointment.startDateTime, previousRetestDate))
+      : undefined;
+    if (outdated) {
       showSnackbar({
         kind: 'warning',
         isLowContrast: true,
-        title: translateFrom(moduleName, 'pictRetestCompleteFailed', 'Retest appointment not closed'),
+        title: translateFrom(moduleName, 'pictRetestOutdated', 'Check the old retest appointment'),
         subtitle: translateFrom(
           moduleName,
-          'pictRetestCompleteFailedDetail',
-          "Mark the patient's PICT retest appointment as completed from the Appointments page.",
+          'pictRetestOutdatedDetail',
+          'The PICT retest appointment on {{date}} no longer matches the form. Cancel or change it from the Appointments page.',
+          { date: appointmentDate(outdated) },
         ),
       });
     }
 
-    const retestDate = getInconclusiveRetestDate(encounter, pict);
-    if (!retestDate) {
+    if (!needsRetestBooking) {
       return;
     }
 
-    const existing = openAppointments.find(isLater);
-    if (existing) {
+    const sameDate = openAppointments.find((appointment) => isSameDay(appointment.startDateTime, retestDate));
+    if (sameDate) {
       showSnackbar({
         kind: 'info',
         isLowContrast: true,
@@ -277,7 +316,7 @@ export async function handlePictEncounterSaved({
           moduleName,
           'pictRetestAlreadyBookedDetail',
           'The patient already has a PICT retest appointment on {{date}}. Change it from the Appointments page if needed.',
-          { date: existing.startDateTime ? formatDate(new Date(existing.startDateTime), { time: false }) : '' },
+          { date: appointmentDate(sameDate) },
         ),
       });
       return;
@@ -330,6 +369,14 @@ const patientDisplayName = (patient: FhirPatientLike | undefined): string => {
   return name?.text || [...(name?.given ?? []), name?.family].filter(Boolean).join(' ');
 };
 
+/** The observations of a saved encounter, to compare an edit against what was there before. */
+async function fetchEncounterObs(encounterUuid: string): Promise<Pick<Encounter, 'obs'>> {
+  const { data } = await openmrsFetch<Pick<Encounter, 'obs'>>(
+    `${restBaseUrl}/encounter/${encounterUuid}?v=custom:(uuid,obs:(uuid,voided,concept:(uuid),value))`,
+  );
+  return { obs: data?.obs ?? [] };
+}
+
 /** Starts a visit the same way triage does (configured visit type, at the user's location) and returns it. */
 async function startVisit(patientUuid: string, visitTypeUuid: string, locationUuid: string): Promise<Visit> {
   await createVisitForPatient(patientUuid, visitTypeUuid, locationUuid);
@@ -360,9 +407,10 @@ export async function launchPictForm({
   visitTypeUuid?: string;
 }): Promise<void> {
   try {
-    const [patient, visit] = await Promise.all([
+    const [patient, visit, previousEncounter] = await Promise.all([
       fetchCurrentPatient(patientUuid),
       getCurrentVisitForPatient(patientUuid),
+      encounterUuid ? fetchEncounterObs(encounterUuid) : Promise.resolve(undefined),
     ]);
 
     const openForm = (activeVisit: Visit) =>
@@ -374,7 +422,13 @@ export async function launchPictForm({
         formName: pict.formName,
         encounterUuid,
         handlePostResponse: (encounter) =>
-          handlePictEncounterSaved({ encounter, patientUuid, pict, locationUuid: sessionLocationUuid }),
+          handlePictEncounterSaved({
+            encounter,
+            previousEncounter,
+            patientUuid,
+            pict,
+            locationUuid: sessionLocationUuid,
+          }),
       });
 
     if (visit) {
