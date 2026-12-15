@@ -1,0 +1,53 @@
+@use '@carbon/layout';
+@use '@carbon/colors';
+
+.container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background-color: colors.$white;
+}
+
+.pageHeader {
+  border-bottom: 1px solid colors.$gray-20;
+}
+
+.content {
+  padding: layout.$spacing-05;
+}
+
+.patientSearch {
+  margin-bottom: layout.$spacing-07;
+}
+
+.tableHeader {
+  margin-bottom: layout.$spacing-05;
+
+  h4 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: colors.$gray-100;
+  }
+}
+
+.summary {
+  margin-top: layout.$spacing-02;
+  font-size: 0.875rem;
+  color: colors.$gray-70;
+}
+
+.link {
+  text-decoration: none;
+  color: colors.$blue-60;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.emptyState {
+  padding: layout.$spacing-06;
+  text-align: center;
+  color: colors.$gray-70;
+}

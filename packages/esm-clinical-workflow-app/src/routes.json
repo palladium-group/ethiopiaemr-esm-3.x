@@ -54,6 +54,27 @@
       "offline": false
     },
     {
+      "name": "pict-dashboard-link",
+      "component": "pictDashboardLink",
+      "slot": "homepage-dashboard-slot",
+      "order": 6,
+      "privileges": "ethiopiaemr: PICT: View PICT Corner",
+      "meta": {
+        "name": "pict",
+        "title": "PICT Corner",
+        "path": "pict",
+        "slot": "pict-dashboard-slot"
+      }
+    },
+    {
+      "name": "pict-dashboard",
+      "component": "pictDashboard",
+      "slot": "pict-dashboard-slot",
+      "privileges": "ethiopiaemr: PICT: View PICT Corner",
+      "online": true,
+      "offline": false
+    },
+    {
       "name": "past-visits-detail-overview-shadow",
       "slot": "patient-chart-encounters-dashboard-slot",
       "component": "pastVisitsDetailOverviewShadow",
@@ -240,6 +261,17 @@
       "offline": false
     },
     {
+      "name": "pict-summary-card",
+      "component": "pictSummaryCard",
+      "slot": "patient-chart-summary-dashboard-slot",
+      "privileges": "ethiopiaemr: PICT: View PICT Corner",
+      "meta": {
+        "fullWidth": false
+      },
+      "online": true,
+      "offline": false
+    },
+    {
       "name": "order-basket-payment-method-banner",
       "component": "orderBasketPaymentMethodBanner",
       "slot": "order-basket-slot",
@@ -337,6 +369,10 @@
     }
   ],
   "modals": [
+    {
+      "name": "pict-start-visit-modal",
+      "component": "pictStartVisitModal"
+    },
     {
       "name": "confirm-discharge-dialog",
       "component": "confirmDischargeDialog"

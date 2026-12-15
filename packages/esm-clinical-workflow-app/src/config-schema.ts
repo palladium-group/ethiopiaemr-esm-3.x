@@ -455,7 +455,136 @@ export const configSchema = {
     _default: true,
     _description: 'When false, hides the Legacy Summary patient chart dashboard tab.',
   },
+  pict: {
+    formUuid: {
+      _type: Type.UUID,
+      _description: 'PICT HIV Testing form opened from the PICT page.',
+      _default: '45daaeb4-e83e-4a10-afb7-c63e0d944aa9',
+    },
+    formName: {
+      _type: Type.String,
+      _description: 'Name of the PICT HIV Testing form (used as the workspace title).',
+      _default: 'PICT HIV Testing Form',
+    },
+    encounterTypeUuid: {
+      _type: Type.UUID,
+      _description: 'Encounter type saved by the PICT HIV Testing form.',
+      _default: '808198f3-3bdc-41f5-9079-d3f9f44c3348',
+    },
+    eligibilityConceptUuid: {
+      _type: Type.UUID,
+      _description:
+        'Triage question "Eligibility for HIV testing". Patients answered with the eligible answer today are listed on the PICT page.',
+      _default: '1d66254c-9e11-4f19-808b-15c5d0661a92',
+    },
+    eligibleAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Answer to the eligibility question meaning the patient is eligible.',
+      _default: '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    wantsTestConceptUuid: {
+      _type: Type.UUID,
+      _description:
+        'Triage question "Want to test for HIV?", asked when the patient is not eligible. Patients answered Yes today are listed on the PICT page too.',
+      _default: 'ac618c2e-3c29-44c6-b993-7cf4bac618ab',
+    },
+    wantsTestYesAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Answer to the "Want to test for HIV?" question meaning the patient wants a test.',
+      _default: '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    sameDayTestConceptUuid: {
+      _type: Type.UUID,
+      _description:
+        '"HIV test done on the same day" observation, saved automatically with a PICT result: Yes when triage sent the patient on the day of the test, No when it was on an earlier day. Not saved for patients triage did not send.',
+      _default: '53a77c6e-02bb-51ac-8f09-5265c3929ca7',
+    },
+    sameDayYesAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Yes answer of the same-day question.',
+      _default: '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    sameDayNoAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'No answer of the same-day question.',
+      _default: '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    consentConceptUuid: {
+      _type: Type.UUID,
+      _description: 'PICT form question "Informed consent for HIV testing given?".',
+      _default: 'a0393a91-a624-47ee-b1fa-1ad0d0a8ce7d',
+    },
+    consentDeclinedAnswerConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Answer to the consent question meaning no consent (the test was not done).',
+      _default: '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    finalResultConceptUuid: {
+      _type: Type.UUID,
+      _description: 'PICT form question holding the final HIV test result.',
+      _default: 'e16fa844-c5bf-4a85-9e01-d9a2b1b7528d',
+    },
+    positiveConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Result answer: HIV positive.',
+      _default: '703AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    negativeConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Result answer: HIV negative.',
+      _default: '664AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    inconclusiveConceptUuid: {
+      _type: Type.UUID,
+      _description: 'Result answer: inconclusive.',
+      _default: '1138AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    retestDateConceptUuid: {
+      _type: Type.UUID,
+      _description:
+        'PICT form question holding the retest date for an inconclusive result. The form fills it in (14 days by default); a retest appointment is booked for that date.',
+      _default: '5096AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    retestAppointmentServiceUuid: {
+      _type: Type.UUID,
+      _description: 'Appointment service used for the retest appointment ("PICT Retest").',
+      _default: '765dd6c2-3852-48ef-a98f-fc402d1d7356',
+    },
+    retestAppointmentStartTime: {
+      _type: Type.String,
+      _description: 'Start time (HH:mm) of the retest appointment on the retest date.',
+      _default: '08:30',
+    },
+    retestAppointmentDurationMinutes: {
+      _type: Type.Number,
+      _description: 'Length of the retest appointment in minutes.',
+      _default: 30,
+    },
+  },
 };
+
+export interface PictConfig {
+  formUuid: string;
+  formName: string;
+  encounterTypeUuid: string;
+  eligibilityConceptUuid: string;
+  eligibleAnswerConceptUuid: string;
+  wantsTestConceptUuid: string;
+  wantsTestYesAnswerConceptUuid: string;
+  sameDayTestConceptUuid: string;
+  sameDayYesAnswerConceptUuid: string;
+  sameDayNoAnswerConceptUuid: string;
+  consentConceptUuid: string;
+  consentDeclinedAnswerConceptUuid: string;
+  finalResultConceptUuid: string;
+  positiveConceptUuid: string;
+  negativeConceptUuid: string;
+  inconclusiveConceptUuid: string;
+  retestDateConceptUuid: string;
+  retestAppointmentServiceUuid: string;
+  retestAppointmentStartTime: string;
+  retestAppointmentDurationMinutes: number;
+}
 
 export interface PatientTypeConfig {
   displayName: string;
@@ -569,6 +698,7 @@ export type ClinicalWorkflowConfig = {
   nurseDischargeConfirmationConceptUuid: string;
   nurseDischargeConfirmationYesConceptUuid: string;
   legacySummaryDisplayEnabled: boolean;
+  pict: PictConfig;
   showOrderBasketDiagnosisBanner: boolean;
   showOrderBasketPaymentMethodBanner: boolean;
   visitNoteConfig: VisitNoteConfigObject;

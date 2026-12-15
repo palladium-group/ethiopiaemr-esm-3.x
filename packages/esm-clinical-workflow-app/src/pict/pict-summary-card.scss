@@ -1,0 +1,9 @@
+@use '@carbon/colors';
+@use '@carbon/layout';
+
+.widgetCard {
+  background-color: colors.$white;
+  border: 1px solid colors.$gray-20;
+  margin: layout.$spacing-05 0;
+  overflow: hidden;
+}
