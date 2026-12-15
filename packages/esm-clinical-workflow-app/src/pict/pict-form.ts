@@ -217,7 +217,7 @@ const appointmentDate = (appointment: AppointmentSummary) =>
  * @param previousEncounter the encounter as it was before an edit; undefined for a new encounter.
  */
 export async function handlePictEncounterSaved({
-  encounter,
+  encounter: savedEncounter,
   previousEncounter,
   patientUuid,
   pict,
@@ -229,6 +229,14 @@ export async function handlePictEncounterSaved({
   pict: PictConfig;
   locationUuid?: string;
 }): Promise<void> {
+  // After an edit the form engine passes only the observations that changed, so read the whole encounter back.
+  let encounter: Encounter;
+  try {
+    encounter = { ...savedEncounter, obs: (await fetchEncounterObs(savedEncounter.uuid)).obs };
+  } catch {
+    encounter = savedEncounter;
+  }
+
   if (!hasFinalResult(encounter, pict)) {
     mutatePictWorklist(pict);
     return;

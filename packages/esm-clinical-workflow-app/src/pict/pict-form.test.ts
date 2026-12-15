@@ -171,12 +171,15 @@ describe('handlePictEncounterSaved', () => {
     statusChange = () => ({ data: {} }),
     booking = () => ({ data: { uuid: 'new-appt' } }),
     obsPost = () => ({ data: { uuid: 'obs-1' } }),
+    storedObs,
   }: {
     appointments?: Array<unknown>;
     referrals?: Array<unknown>;
     statusChange?: () => unknown;
     booking?: () => unknown;
     obsPost?: () => unknown;
+    /** The encounter's observations as the server returns them after the save; omitted = request fails. */
+    storedObs?: Array<unknown>;
   } = {}) =>
     mockOpenmrsFetch.mockImplementation(async (url: string) => {
       if (url.includes('/appointments/search')) {
@@ -196,6 +199,9 @@ describe('handlePictEncounterSaved', () => {
       }
       if (url.endsWith('/obs')) {
         return obsPost();
+      }
+      if (url.includes('/encounter/') && storedObs) {
+        return { data: { obs: storedObs } };
       }
       throw new Error(`Unexpected request ${url}`);
     });
@@ -329,6 +335,25 @@ describe('handlePictEncounterSaved', () => {
       );
     });
 
+    it('reads the whole saved encounter, since the form engine passes only the changed observations', async () => {
+      const newRetestDate = obs(pict.retestDateConceptUuid, '2026-12-28T00:00:00.000+0000');
+      serve({
+        appointments: [retestAppointment('old-date', 'Scheduled', '2026-12-24T08:30:00Z')],
+        storedObs: [obs(pict.finalResultConceptUuid, { uuid: pict.inconclusiveConceptUuid }), newRetestDate],
+      });
+
+      await handlePictEncounterSaved({
+        encounter: encounterWith(newRetestDate),
+        previousEncounter: inconclusiveEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(callsTo((url) => url.includes('/encounter/enc-1?v=custom:'))).toHaveLength(1);
+      expect(bookingCalls()).toHaveLength(1);
+      expect(bookingCalls()[0][1].body.startDateTime).toBe('2026-12-28T08:30:00.000+0000');
+    });
+
     it('warns about the booked retest when the edit changes an inconclusive result', async () => {
       serve({ appointments: [retestAppointment('booked', 'Scheduled', '2026-12-24T08:30:00Z')] });
 
@@ -403,7 +428,10 @@ describe('handlePictEncounterSaved', () => {
       pict,
     });
 
-    expect(mockOpenmrsFetch).not.toHaveBeenCalled();
+    // Only the saved encounter is read back; no appointment or observation is touched.
+    expect(mockOpenmrsFetch.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/encounter/enc-1?v=custom:'),
+    ]);
     expect(mockShowSnackbar).not.toHaveBeenCalled();
     expect(mutatePictWorklist).toHaveBeenCalled();
   });
