@@ -98,8 +98,11 @@ async function findOpenRetestAppointments(patientUuid: string, pict: PictConfig)
   );
 }
 
-/** Marks appointments as Completed; returns how many could not be updated. */
-async function completeAppointments(appointments: Array<AppointmentSummary>): Promise<number> {
+/** Changes the status of appointments (e.g. to Completed or Missed); returns how many could not be updated. */
+async function changeAppointmentStatus(
+  appointments: Array<AppointmentSummary>,
+  toStatus: 'Completed' | 'Missed',
+): Promise<number> {
   const onDate = dayjs().format('YYYY-MM-DDTHH:mm:ss.SSSZZ');
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Addis_Ababa';
   const results = await Promise.allSettled(
@@ -107,7 +110,7 @@ async function completeAppointments(appointments: Array<AppointmentSummary>): Pr
       openmrsFetch(`${restBaseUrl}/appointments/${appointment.uuid}/status-change`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: { toStatus: 'Completed', onDate, timeZone },
+        body: { toStatus, onDate, timeZone },
       }),
     ),
   );
@@ -206,12 +209,13 @@ const appointmentDate = (appointment: AppointmentSummary) =>
 /**
  * After the PICT form is saved:
  * - when a result is recorded, saves whether the test was done on the day triage sent the patient;
- * - when a test is newly recorded (first save, or an edit that adds the first result), marks the patient's open
- *   PICT Retest appointments due today or earlier as Completed (the retest has been done, even if the patient
- *   came late);
+ * - when a test is newly recorded (first save, or an edit that adds the first result), marks the latest open
+ *   PICT Retest appointment due today or earlier as Completed (even if the patient came late) and older due ones
+ *   as Missed;
  * - when the result is newly inconclusive or its retest date changed, books a PICT Retest appointment on the retest
  *   date unless one is already booked on that date;
  * - an edit that changes nothing about the result or retest date (e.g. a note) leaves appointments untouched;
+ * - when an edited encounter cannot be read back, warns staff to check the retest appointment instead;
  * - refreshes the PICT worklist.
  *
  * @param previousEncounter the encounter as it was before an edit; undefined for a new encounter.
@@ -234,6 +238,22 @@ export async function handlePictEncounterSaved({
   try {
     encounter = { ...savedEncounter, obs: (await fetchEncounterObs(savedEncounter.uuid)).obs };
   } catch {
+    if (previousEncounter !== undefined) {
+      // Without the whole edited encounter the retest appointment cannot be kept in step; ask staff to check it.
+      showSnackbar({
+        kind: 'warning',
+        isLowContrast: true,
+        title: translateFrom(moduleName, 'pictRetestNotChecked', 'Check the retest appointment'),
+        subtitle: translateFrom(
+          moduleName,
+          'pictRetestNotCheckedDetail',
+          "The form is saved, but the PICT retest appointment could not be updated. Check the patient's PICT retest appointment on the Appointments page.",
+        ),
+      });
+      mutatePictWorklist(pict);
+      return;
+    }
+    // A first save already returns every observation.
     encounter = savedEncounter;
   }
 
@@ -272,13 +292,16 @@ export async function handlePictEncounterSaved({
     const openAppointments = await findOpenRetestAppointments(patientUuid, pict);
 
     if (isNewTest) {
+      // The test answers the latest retest that is due (the patient may have come late); older due retests were
+      // not attended, so they are marked Missed rather than Completed.
       const endOfToday = dayjs().endOf('day');
-      const failedToComplete = await completeAppointments(
-        openAppointments.filter(
-          (appointment) => !appointment.startDateTime || !dayjs(appointment.startDateTime).isAfter(endOfToday),
-        ),
-      );
-      if (failedToComplete > 0) {
+      const [attended, ...missed] = openAppointments
+        .filter((appointment) => !appointment.startDateTime || !dayjs(appointment.startDateTime).isAfter(endOfToday))
+        .sort((a, b) => dayjs(b.startDateTime ?? 0).valueOf() - dayjs(a.startDateTime ?? 0).valueOf());
+      const failedToUpdate =
+        (attended ? await changeAppointmentStatus([attended], 'Completed') : 0) +
+        (await changeAppointmentStatus(missed, 'Missed'));
+      if (failedToUpdate > 0) {
         showSnackbar({
           kind: 'warning',
           isLowContrast: true,
@@ -286,7 +309,7 @@ export async function handlePictEncounterSaved({
           subtitle: translateFrom(
             moduleName,
             'pictRetestCompleteFailedDetail',
-            "Mark the patient's PICT retest appointment as completed from the Appointments page.",
+            "Update the patient's PICT retest appointments from the Appointments page.",
           ),
         });
       }

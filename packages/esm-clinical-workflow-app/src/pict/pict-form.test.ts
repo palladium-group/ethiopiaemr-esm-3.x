@@ -286,7 +286,10 @@ describe('handlePictEncounterSaved', () => {
     });
 
     it('completes due appointments when the edit adds the first result', async () => {
-      serve({ appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')] });
+      serve({
+        appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')],
+        storedObs: negativeEncounter.obs,
+      });
 
       await handlePictEncounterSaved({
         encounter: negativeEncounter,
@@ -301,7 +304,10 @@ describe('handlePictEncounterSaved', () => {
     });
 
     it('books a retest, without completing anything, when the edit changes the result to inconclusive', async () => {
-      serve({ appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')] });
+      serve({
+        appointments: [retestAppointment('due', 'Scheduled', '2026-12-10T05:30:00Z')],
+        storedObs: inconclusiveEncounter.obs,
+      });
 
       await handlePictEncounterSaved({
         encounter: inconclusiveEncounter,
@@ -315,13 +321,17 @@ describe('handlePictEncounterSaved', () => {
     });
 
     it('books the new date and warns about the old appointment when the retest date is changed', async () => {
-      serve({ appointments: [retestAppointment('old-date', 'Scheduled', '2026-12-24T08:30:00Z')] });
+      const edited = encounterWith(
+        obs(pict.finalResultConceptUuid, { uuid: pict.inconclusiveConceptUuid }),
+        obs(pict.retestDateConceptUuid, '2026-12-28T00:00:00.000+0000'),
+      );
+      serve({
+        appointments: [retestAppointment('old-date', 'Scheduled', '2026-12-24T08:30:00Z')],
+        storedObs: edited.obs,
+      });
 
       await handlePictEncounterSaved({
-        encounter: encounterWith(
-          obs(pict.finalResultConceptUuid, { uuid: pict.inconclusiveConceptUuid }),
-          obs(pict.retestDateConceptUuid, '2026-12-28T00:00:00.000+0000'),
-        ),
+        encounter: edited,
         previousEncounter: inconclusiveEncounter,
         patientUuid: 'patient-1',
         pict,
@@ -354,8 +364,28 @@ describe('handlePictEncounterSaved', () => {
       expect(bookingCalls()[0][1].body.startDateTime).toBe('2026-12-28T08:30:00.000+0000');
     });
 
+    it('tells staff to check the retest appointment when the edited encounter cannot be read back', async () => {
+      serve({ appointments: [retestAppointment('old-date', 'Scheduled', '2026-12-24T08:30:00Z')] });
+
+      await handlePictEncounterSaved({
+        encounter: encounterWith(obs(pict.retestDateConceptUuid, '2026-12-28T00:00:00.000+0000')),
+        previousEncounter: inconclusiveEncounter,
+        patientUuid: 'patient-1',
+        pict,
+      });
+
+      expect(appointmentCalls()).toHaveLength(0);
+      expect(mockShowSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'warning', title: 'Check the retest appointment' }),
+      );
+      expect(mutatePictWorklist).toHaveBeenCalled();
+    });
+
     it('warns about the booked retest when the edit changes an inconclusive result', async () => {
-      serve({ appointments: [retestAppointment('booked', 'Scheduled', '2026-12-24T08:30:00Z')] });
+      serve({
+        appointments: [retestAppointment('booked', 'Scheduled', '2026-12-24T08:30:00Z')],
+        storedObs: negativeEncounter.obs,
+      });
 
       await handlePictEncounterSaved({
         encounter: negativeEncounter,
@@ -372,7 +402,7 @@ describe('handlePictEncounterSaved', () => {
     });
   });
 
-  it('completes open retest appointments due today or earlier and leaves later ones', async () => {
+  it('completes the latest due retest, marks older due ones missed and leaves later ones', async () => {
     serve({
       appointments: [
         retestAppointment('today', 'Scheduled', '2026-12-10T05:30:00Z'),
@@ -390,6 +420,7 @@ describe('handlePictEncounterSaved', () => {
       expect.stringContaining('/appointments/missed/status-change'),
     ]);
     expect(statusChangeCalls()[0][1].body).toEqual(expect.objectContaining({ toStatus: 'Completed' }));
+    expect(statusChangeCalls()[1][1].body).toEqual(expect.objectContaining({ toStatus: 'Missed' }));
     expect(bookingCalls()).toHaveLength(0);
     expect(mockShowSnackbar).not.toHaveBeenCalled();
     expect(mutatePictWorklist).toHaveBeenCalled();
