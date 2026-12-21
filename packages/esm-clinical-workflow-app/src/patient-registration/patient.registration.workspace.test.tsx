@@ -32,7 +32,6 @@ jest.mock('@openmrs/esm-framework', () => ({
   generateOfflineUuid: () => 'OFFLINE+patient-uuid-1',
   useSession: () => ({ sessionLocation: { uuid: 'loc-1' } }),
   useConfig: jest.fn(() => ({
-    identifierSourceUuid: '',
     defaultIdentifierTypeUuid: '',
     blockRegistrationOnUnverifiedMrnSequence: true,
     disabilityStatusAttributeTypeUuid: '',
@@ -99,7 +98,6 @@ describe('PatientRegistration pre-first-patient MRN confirmation', () => {
     };
 
     mockedUseConfig.mockReturnValue({
-      identifierSourceUuid: '',
       defaultIdentifierTypeUuid: '',
       blockRegistrationOnUnverifiedMrnSequence: true,
       disabilityStatusAttributeTypeUuid: '',
@@ -237,7 +235,6 @@ describe('PatientRegistration pre-first-patient MRN confirmation', () => {
 
   it('allows registration when blockRegistrationOnUnverifiedMrnSequence is false', async () => {
     mockedUseConfig.mockReturnValue({
-      identifierSourceUuid: '',
       defaultIdentifierTypeUuid: 'dynamic-mrn-type',
       blockRegistrationOnUnverifiedMrnSequence: false,
       disabilityStatusAttributeTypeUuid: '',
