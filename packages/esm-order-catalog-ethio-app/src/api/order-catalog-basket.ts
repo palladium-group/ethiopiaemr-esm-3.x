@@ -26,7 +26,7 @@ export const defaultCareSettingUuid = '6f0c9a92-6f24-11e3-af88-005056821db0';
 export const defaultLabOrderTypeUuid = '52a447d3-a64a-11e3-9aeb-50e549534c5e';
 
 /** Matches `@kenyaemr/esm-imaging-orders-app` orders.radiologyOrderTypeUuid default. */
-export const defaultRadiologyOrderTypeUuid = 'b4a7c280-369e-4d12-9ce8-18e36783fed6';
+export const defaultRadiologyOrderTypeUuid = '958a28d5-a6d5-11f1-930f-0a90f5e4f35d';
 
 /** Matches `@kenyaemr/esm-procedure-orders-app` procedureOrderTypeUuid default. */
 export const defaultProcedureOrderTypeUuid = 'b4a7c280-369e-4d12-9ce8-18e36783fed6';
