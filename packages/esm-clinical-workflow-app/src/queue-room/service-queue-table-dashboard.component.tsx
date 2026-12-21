@@ -112,7 +112,7 @@ function RoomDropdownFilter({
         selectedItem={selectedRoom}
         onChange={({ selectedItem }) => selectedItem && onRoomChange(selectedItem)}
         size={isDesktop(layout) ? 'sm' : 'lg'}
-        titleText={t('room', 'Room')}
+        titleText={t('desk', 'Desk')}
         type="inline"
         disabled={isLoadingRooms}
       />
