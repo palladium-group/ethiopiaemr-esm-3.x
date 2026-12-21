@@ -145,11 +145,9 @@ describe('isSequentialSourceUninitialized', () => {
 });
 
 describe('resolveDefaultIdentifierConfig', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+  const mrnTypeUuid = 'dfacd928-0370-4315-99d7-6ec1c9f7ae76';
 
-  it('resolves auto-generation source for configured MRN identifier type and checks uninitialized state', async () => {
+  const mockAutoGenAndSource = (sourceUuid: string, sourceResult: Promise<unknown>) => {
     mockedOpenmrsFetch.mockImplementation((url: string) => {
       if (url.includes('/idgen/autogenerationoption')) {
         return Promise.resolve({
@@ -157,8 +155,8 @@ describe('resolveDefaultIdentifierConfig', () => {
             results: [
               {
                 uuid: 'opt-1',
-                identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
-                source: { uuid: 'dynamic-source-1', display: 'Facility MRN' },
+                identifierType: { uuid: mrnTypeUuid },
+                source: { uuid: sourceUuid },
                 location: null,
                 automaticGenerationEnabled: true,
               },
@@ -166,26 +164,37 @@ describe('resolveDefaultIdentifierConfig', () => {
           },
         });
       }
-      if (url.includes('/idgen/identifiersource/dynamic-source-1')) {
-        return Promise.resolve({
-          data: {
-            uuid: 'dynamic-source-1',
-            name: 'Facility MRN',
-            firstIdentifierBase: '195000',
-            nextSequenceValue: null,
-            identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
-          },
-        });
+      if (url.includes(`/idgen/identifiersource/${sourceUuid}`)) {
+        return sourceResult;
       }
       return Promise.resolve({ data: {} });
     });
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('resolves auto-generation source for configured MRN identifier type and checks uninitialized state', async () => {
+    mockAutoGenAndSource(
+      'dynamic-source-1',
+      Promise.resolve({
+        data: {
+          uuid: 'dynamic-source-1',
+          name: 'Facility MRN',
+          firstIdentifierBase: '195000',
+          nextSequenceValue: null,
+          identifierType: { uuid: mrnTypeUuid },
+        },
+      }),
+    );
 
     const resolved = await resolveDefaultIdentifierConfig({
-      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      identifierTypeUuid: mrnTypeUuid,
       locationUuid: 'loc-a',
     });
 
-    expect(resolved.identifierTypeUuid).toBe('dfacd928-0370-4315-99d7-6ec1c9f7ae76');
+    expect(resolved.identifierTypeUuid).toBe(mrnTypeUuid);
     expect(resolved.identifierSourceUuid).toBe('dynamic-source-1');
     expect(resolved.isSequenceUninitialized).toBe(true);
     expect(resolved.isMissingAutoGenerationOption).toBe(false);
@@ -196,7 +205,7 @@ describe('resolveDefaultIdentifierConfig', () => {
     mockedOpenmrsFetch.mockResolvedValue({ data: { results: [] } });
 
     const resolved = await resolveDefaultIdentifierConfig({
-      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      identifierTypeUuid: mrnTypeUuid,
       locationUuid: 'loc-a',
     });
 
@@ -206,27 +215,24 @@ describe('resolveDefaultIdentifierConfig', () => {
   });
 
   it('marks isSequenceUninitialized false once nextSequenceValue is initialized', async () => {
-    mockedOpenmrsFetch.mockImplementation((url: string) => {
-      if (url.includes('/idgen/identifiersource/override-src')) {
-        return Promise.resolve({
-          data: {
-            uuid: 'override-src',
-            firstIdentifierBase: '200000',
-            nextSequenceValue: 200001,
-            identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
-          },
-        });
-      }
-      return Promise.resolve({ data: {} });
-    });
+    mockAutoGenAndSource(
+      'initialized-src',
+      Promise.resolve({
+        data: {
+          uuid: 'initialized-src',
+          firstIdentifierBase: '200000',
+          nextSequenceValue: 200001,
+          identifierType: { uuid: mrnTypeUuid },
+        },
+      }),
+    );
 
     const resolved = await resolveDefaultIdentifierConfig({
-      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
-      identifierSourceUuidOverride: 'override-src',
+      identifierTypeUuid: mrnTypeUuid,
     });
 
-    expect(resolved.identifierTypeUuid).toBe('dfacd928-0370-4315-99d7-6ec1c9f7ae76');
-    expect(resolved.identifierSourceUuid).toBe('override-src');
+    expect(resolved.identifierTypeUuid).toBe(mrnTypeUuid);
+    expect(resolved.identifierSourceUuid).toBe('initialized-src');
     expect(resolved.isSequenceUninitialized).toBe(false);
     expect(resolved.sourceDetails?.firstIdentifierBase).toBe('200000');
   });
@@ -237,7 +243,7 @@ describe('resolveDefaultIdentifierConfig', () => {
         results: [
           {
             uuid: 'opt-facility-a',
-            identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
+            identifierType: { uuid: mrnTypeUuid },
             source: { uuid: 'src-facility-a' },
             location: { uuid: 'facility-a' },
             automaticGenerationEnabled: true,
@@ -247,7 +253,7 @@ describe('resolveDefaultIdentifierConfig', () => {
     });
 
     const resolved = await resolveDefaultIdentifierConfig({
-      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      identifierTypeUuid: mrnTypeUuid,
       locationUuid: 'facility-b',
     });
 
@@ -256,54 +262,20 @@ describe('resolveDefaultIdentifierConfig', () => {
   });
 
   it('rejects when source details lookup fails and allowUnverifiedFallback is false', async () => {
-    mockedOpenmrsFetch.mockImplementation((url: string) => {
-      if (url.includes('/idgen/autogenerationoption')) {
-        return Promise.resolve({
-          data: {
-            results: [
-              {
-                uuid: 'opt-1',
-                identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
-                source: { uuid: 'dynamic-source-1' },
-                location: null,
-                automaticGenerationEnabled: true,
-              },
-            ],
-          },
-        });
-      }
-      return Promise.reject(new Error('Network error'));
-    });
+    mockAutoGenAndSource('dynamic-source-1', Promise.reject(new Error('Network error')));
 
     await expect(
       resolveDefaultIdentifierConfig({
-        defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+        identifierTypeUuid: mrnTypeUuid,
       }),
     ).rejects.toThrow('Network error');
   });
 
   it('allows unverified fallback when allowUnverifiedFallback is true', async () => {
-    mockedOpenmrsFetch.mockImplementation((url: string) => {
-      if (url.includes('/idgen/autogenerationoption')) {
-        return Promise.resolve({
-          data: {
-            results: [
-              {
-                uuid: 'opt-1',
-                identifierType: { uuid: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76' },
-                source: { uuid: 'dynamic-source-1' },
-                location: null,
-                automaticGenerationEnabled: true,
-              },
-            ],
-          },
-        });
-      }
-      return Promise.reject(new Error('Network error'));
-    });
+    mockAutoGenAndSource('dynamic-source-1', Promise.reject(new Error('Network error')));
 
     const resolved = await resolveDefaultIdentifierConfig({
-      defaultIdentifierTypeUuidOverride: 'dfacd928-0370-4315-99d7-6ec1c9f7ae76',
+      identifierTypeUuid: mrnTypeUuid,
       allowUnverifiedFallback: true,
     });
 

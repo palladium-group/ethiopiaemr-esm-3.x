@@ -170,7 +170,6 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
   const { t } = useTranslation();
   const isTablet = useLayoutType() === 'tablet';
   const {
-    identifierSourceUuid,
     defaultIdentifierTypeUuid,
     blockRegistrationOnUnverifiedMrnSequence,
     disabilityStatusAttributeTypeUuid,
@@ -592,8 +591,7 @@ const PatientRegistration: React.FC<PatientRegistrationProps> = ({
     let resolvedConfig: ResolvedIdentifierConfig;
     try {
       resolvedConfig = await resolveDefaultIdentifierConfig({
-        defaultIdentifierTypeUuidOverride: defaultIdentifierTypeUuid,
-        identifierSourceUuidOverride: identifierSourceUuid,
+        identifierTypeUuid: defaultIdentifierTypeUuid,
         locationUuid: sessionLocation?.uuid,
         allowUnverifiedFallback: !shouldBlockUnverified,
       });

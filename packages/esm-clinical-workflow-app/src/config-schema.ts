@@ -195,7 +195,7 @@ export const configSchema = {
   identifierSourceUuid: {
     _type: Type.String,
     _description:
-      'Optional override for the patient identifier source UUID. Leave empty to resolve dynamically from OpenMRS Auto-Generation Options.',
+      'Deprecated (ignored): MRN identifier source is always resolved dynamically from OpenMRS Auto-Generation Options.',
     _default: '',
   },
   defaultIdentifierTypeUuid: {
