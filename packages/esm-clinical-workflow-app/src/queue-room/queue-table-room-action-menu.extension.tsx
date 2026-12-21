@@ -31,7 +31,7 @@ const QueueTableRoomActionMenu: React.FC<QueueTableRoomActionMenuProps> = ({ que
 
   return (
     <OverflowMenuItem
-      itemText={assignedRoomName ? t('changeRoom', 'Change room') : t('assignRoom', 'Assign room')}
+      itemText={assignedRoomName ? t('changeDesk', 'Change desk') : t('assignDesk', 'Assign desk')}
       onClick={handleClick}
     />
   );

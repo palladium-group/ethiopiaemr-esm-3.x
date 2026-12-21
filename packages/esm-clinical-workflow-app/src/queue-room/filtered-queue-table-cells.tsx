@@ -43,8 +43,11 @@ export function useFilteredQueueTableColumnIds() {
 }
 
 export function getColumnHeader(columnId: string, config: ServiceQueuesTableConfig): string {
-  const columnDef = config.queueTables?.columnDefinitions?.find((column) => column.id === columnId);
-  return columnDef?.header ?? defaultColumnHeaders[columnId] ?? columnId;
+  const header = config.queueTables?.columnDefinitions?.find((column) => column.id === columnId)?.header;
+  if (columnId === 'room-assignment' && header?.trim().toLowerCase() === 'room') {
+    return defaultColumnHeaders[columnId];
+  }
+  return header ?? defaultColumnHeaders[columnId] ?? columnId;
 }
 
 export function isExtensionColumn(columnId: string, config: ServiceQueuesTableConfig): boolean {
