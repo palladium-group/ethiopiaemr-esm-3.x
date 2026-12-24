@@ -3,6 +3,7 @@ import { configSchema } from './config-schema';
 import { moduleName } from './constants';
 import { registerBookingWorkspaceOverride } from './booking-workspace/register-booking-workspace-override';
 import AppointmentsForm from './booking-workspace/appointments-form.workspace';
+import ExportedAppointmentsForm from './booking-workspace/exported-appointments-form.workspace';
 import QuotaWorkspaceLoader from './extensions/quota-workspace-loader.extension';
 
 export { evaluateServiceQuota, formatDateKey, getDayOfWeekName, getQuotaLevel } from './quota/quota.helper';
@@ -29,5 +30,7 @@ const lifecycleOptions = {
 };
 
 export const appointmentsFormWorkspace = getSyncLifecycle(AppointmentsForm, lifecycleOptions);
+
+export const exportedAppointmentsFormWorkspace = getSyncLifecycle(ExportedAppointmentsForm, lifecycleOptions);
 
 export const quotaWorkspaceLoader = getSyncLifecycle(QuotaWorkspaceLoader, lifecycleOptions);
