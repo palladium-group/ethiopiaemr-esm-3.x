@@ -206,7 +206,7 @@ export const configSchema: ConfigSchema = {
     _type: Type.String,
     _description: 'The url to fetch patient bills',
     _default:
-      '${restBaseUrl}/cashier/bill?v=custom:(uuid,display,status,voided,voidReason,adjustedBy,cashPoint:(uuid,name),cashier:(uuid,display),dateCreated,lineItems,patient:(uuid,display))',
+      '${restBaseUrl}/cashier/bill?v=custom:(uuid,display,status,voided,voidReason,adjustedBy,cashPoint:(uuid,name),cashier:(uuid,display),dateCreated,lineItems,totalPayments,patient:(uuid,display))',
   },
   concepts: {
     emergencyPriorityConceptUuid: {

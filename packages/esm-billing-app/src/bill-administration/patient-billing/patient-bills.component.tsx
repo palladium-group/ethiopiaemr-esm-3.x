@@ -46,12 +46,12 @@ const PatientBills: React.FC<PatientBillsProps> = ({ bills }) => {
     date: bill.dateCreated,
     totalAmount: formatCurrency(bill.totalAmount),
     status:
-      bill.totalAmount === bill.tenderedAmount
+      bill.totalAmount === bill.totalPayments
         ? PaymentStatus.PAID
-        : bill.tenderedAmount === 0
+        : bill.totalPayments === 0
         ? PaymentStatus.PENDING
         : PaymentStatus.POSTED,
-    amountPaid: formatCurrency(bill.tenderedAmount),
+    amountPaid: formatCurrency(bill.totalPayments),
     ...(hasRefundedItems && {
       creditAmount: formatCurrency(
         bill.lineItems.filter((li) => Math.sign(li.price) === -1).reduce((acc, curr) => acc + Math.abs(curr.price), 0),
