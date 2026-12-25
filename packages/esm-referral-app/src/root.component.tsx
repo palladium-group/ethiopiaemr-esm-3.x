@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { navigate, userHasAccess, useSession } from '@openmrs/esm-framework';
+import { navigate, userHasAccess, useLeftNav, useSession } from '@openmrs/esm-framework';
 import { mutate } from 'swr';
 import { syncReferralQueue } from './api/referral.resource';
 import { useReferralEnabled } from './api/use-referral-enabled';
@@ -17,6 +17,12 @@ const Root: React.FC = () => {
   const spaBasePath = `${window.getOpenmrsSpaBase()}referral`;
   const session = useSession();
   const { isReferralEnabled, isLoading: isLoadingFlag } = useReferralEnabled();
+
+  // Keep the home module list visible so users can leave referrals from the side panel.
+  useLeftNav({
+    name: 'homepage-dashboard-slot',
+    basePath: window.spaBase,
+  });
 
   useEffect(() => {
     // The flag reads as disabled while loading; deciding early would bounce everyone off the page.
