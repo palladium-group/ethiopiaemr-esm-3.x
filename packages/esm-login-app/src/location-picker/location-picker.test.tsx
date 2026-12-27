@@ -377,6 +377,14 @@ describe('isSafeReturnUrl', () => {
   it('accepts a valid same-origin SPA sub-path', () => {
     expect(isSafeReturnUrl('/openmrs/spa/patient/123/chart')).toBe(true);
   });
+
+  it('rejects a same-origin URL whose path starts with a double slash', () => {
+    expect(isSafeReturnUrl(`${window.location.origin}//evil.example/x`)).toBe(false);
+  });
+
+  it('rejects a same-origin URL whose path starts with a slash and a backslash', () => {
+    expect(isSafeReturnUrl(`${window.location.origin}/\\evil.example/x`)).toBe(false);
+  });
 });
 
 describe('returnToUrl open-redirect protection', () => {

@@ -21,12 +21,13 @@ import styles from './location-picker.scss';
  * Only same-origin URLs are permitted, preventing open-redirect attacks after login.
  */
 export function isSafeReturnUrl(url: string): boolean {
-  if (!url) {
+  if (!url || url.includes('\\')) {
     return false;
   }
   try {
     const parsed = new URL(url, window.location.origin);
-    return parsed.origin === window.location.origin;
+    // A path that starts with '//' becomes protocol-relative once navigate() strips the origin.
+    return parsed.origin === window.location.origin && !parsed.pathname.startsWith('//');
   } catch {
     return false;
   }
@@ -92,7 +93,8 @@ const LocationPickerView: React.FC<LocationPickerProps> = ({ hideWelcomeMessage,
           return;
         }
         if (returnToUrl && isSafeReturnUrl(returnToUrl)) {
-          navigate({ to: returnToUrl });
+          const parsed = new URL(returnToUrl, window.location.origin);
+          navigate({ to: parsed.pathname + parsed.search + parsed.hash });
         } else {
           navigate({ to: config.links.loginSuccess });
         }
