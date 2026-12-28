@@ -12,6 +12,7 @@ import {
 } from '@openmrs/esm-framework';
 import {
   useLaunchWorkspaceRequiringVisit,
+  usePatientChartStore,
   type PatientWorkspace2DefinitionProps,
 } from '@openmrs/esm-patient-common-lib';
 import { type PathologyConfig, type PathologyRequestFormOption } from '../config-schema';
@@ -40,7 +41,11 @@ export default function PathologyOrderWorkspace({ groupProps, workspaceProps }: 
   const { pathologyRequestForms, careSettingUuid } = useConfig<PathologyConfig>();
   const patientUuid = workspaceProps?.patientUuid ?? groupProps?.patientUuid ?? groupProps?.patient?.id;
   const patient = workspaceProps?.patient ?? groupProps?.patient;
-  const visitContext = workspaceProps?.visitContext ?? groupProps?.visitContext;
+  // The visit open in the patient chart now. "Record Orders" may have been clicked
+  // with no visit open, so the visit it passed can be empty even after the user
+  // picked one; the request form saves its encounter into this visit.
+  const { visitContext: chartVisitContext } = usePatientChartStore(patientUuid);
+  const visitContext = chartVisitContext ?? workspaceProps?.visitContext ?? groupProps?.visitContext;
   const launchSpecialOrderForm = useLaunchWorkspaceRequiringVisit(patientUuid, SPECIAL_ORDER_FORM_ENTRY_WORKSPACE);
 
   const options = useMemo(
