@@ -1,11 +1,22 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useConfig, useLayoutType, useSession, userHasAccess, type Visit } from '@openmrs/esm-framework';
-import { useLaunchWorkspaceRequiringVisit, usePatientChartStore } from '@openmrs/esm-patient-common-lib';
+import {
+  getGlobalStore,
+  launchWorkspace2,
+  showSnackbar,
+  useConfig,
+  useLayoutType,
+  useSession,
+  userHasAccess,
+  type Visit,
+} from '@openmrs/esm-framework';
+import { useStartVisitIfNeeded } from '@openmrs/esm-patient-common-lib';
 import PathologyOrderWorkspace from './pathology-order.workspace';
 
 jest.mock('@openmrs/esm-framework', () => ({
+  getGlobalStore: jest.fn(),
+  launchWorkspace2: jest.fn(),
   showSnackbar: jest.fn(),
   useConfig: jest.fn(),
   useLayoutType: jest.fn(),
@@ -15,22 +26,36 @@ jest.mock('@openmrs/esm-framework', () => ({
 }));
 
 jest.mock('@openmrs/esm-patient-common-lib', () => ({
-  useLaunchWorkspaceRequiringVisit: jest.fn(),
-  usePatientChartStore: jest.fn(),
+  useStartVisitIfNeeded: jest.fn(),
 }));
 
-const mockedUseConfig = useConfig as jest.Mock;
-const mockedUseLayoutType = useLayoutType as jest.Mock;
-const mockedUseSession = useSession as jest.Mock;
-const mockedUserHasAccess = userHasAccess as jest.Mock;
-const mockedUseLaunch = useLaunchWorkspaceRequiringVisit as jest.Mock;
-const mockedUsePatientChartStore = usePatientChartStore as jest.Mock;
+const mockedGetGlobalStore = getGlobalStore as jest.Mock;
+const mockedLaunch = launchWorkspace2 as jest.Mock;
+const mockedSnackbar = showSnackbar as jest.Mock;
+const mockedUseStartVisitIfNeeded = useStartVisitIfNeeded as jest.Mock;
 
-const launchForm = jest.fn();
-const chosenVisit = { uuid: 'visit-chosen', visitType: { uuid: 'outpatient' } } as Visit;
+const visitA = { uuid: 'visit-a', visitType: { uuid: 'outpatient' } } as Visit;
+const visitB = { uuid: 'visit-b', visitType: { uuid: 'outpatient' } } as Visit;
 
-function renderWorkspace(visitContext?: Visit) {
-  const props = { patientUuid: 'patient-1', visitContext };
+/** A stand-in for the patient chart's global store, which holds the chart's current visit. */
+function fakeChartStore(visitContext: Visit | null) {
+  let state = { patientUuid: 'patient-1', visitContext };
+  const listeners = new Set<(s: typeof state) => void>();
+  return {
+    getState: () => state,
+    subscribe: (listener: (s: typeof state) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    setVisit(visit: Visit | null) {
+      state = { ...state, visitContext: visit };
+      listeners.forEach((l) => l(state));
+    },
+  };
+}
+
+function renderWorkspace(panelVisit?: Visit) {
+  const props = { patientUuid: 'patient-1', visitContext: panelVisit };
   return render(
     <PathologyOrderWorkspace
       {...({ workspaceProps: props, groupProps: props, windowProps: {} } as unknown as React.ComponentProps<
@@ -41,47 +66,110 @@ function renderWorkspace(visitContext?: Visit) {
 }
 
 describe('Pathology orders workspace', () => {
+  let chart: ReturnType<typeof fakeChartStore>;
+  let startVisitIfNeeded: jest.Mock;
+
   beforeEach(() => {
     jest.clearAllMocks();
-    mockedUseConfig.mockReturnValue({
+    (useConfig as jest.Mock).mockReturnValue({
       careSettingUuid: 'care-setting',
       pathologyRequestForms: [
         { id: 'histo', label: 'Histopathology', formUuid: 'histo-form', sampleTypeConceptUuid: 'sample-type' },
       ],
     });
-    mockedUseLayoutType.mockReturnValue('small-desktop');
-    mockedUseSession.mockReturnValue({ user: { privileges: [], roles: [] }, currentProvider: { uuid: 'provider-1' } });
-    mockedUserHasAccess.mockReturnValue(true);
-    mockedUseLaunch.mockReturnValue(launchForm);
+    (useLayoutType as jest.Mock).mockReturnValue('small-desktop');
+    (useSession as jest.Mock).mockReturnValue({
+      user: { privileges: [], roles: [] },
+      currentProvider: { uuid: 'provider-1' },
+    });
+    (userHasAccess as jest.Mock).mockReturnValue(true);
+    chart = fakeChartStore(null);
+    mockedGetGlobalStore.mockImplementation((name: string) =>
+      name === 'patient-chart-global-store' ? chart : undefined,
+    );
+    startVisitIfNeeded = jest.fn().mockResolvedValue(true);
+    mockedUseStartVisitIfNeeded.mockReturnValue(startVisitIfNeeded);
   });
 
-  it('saves the request into the visit chosen in the patient chart after "Record Orders" was clicked', async () => {
-    // "Record Orders" was clicked with no visit open: it passed no visit, then the
-    // user picked one, which the patient chart now holds.
-    mockedUsePatientChartStore.mockReturnValue({ visitContext: chosenVisit });
+  it('saves the request into the visit open in the chart', async () => {
+    chart.setVisit(visitA);
     renderWorkspace(undefined);
 
     await userEvent.click(screen.getByRole('button', { name: 'Histopathology' }));
 
-    expect(mockedUsePatientChartStore).toHaveBeenCalledWith('patient-1');
-    expect(launchForm).toHaveBeenCalledWith(
-      expect.objectContaining({ form: expect.objectContaining({ uuid: 'histo-form', visitUuid: 'visit-chosen' }) }),
-      expect.objectContaining({ visitContext: chosenVisit }),
-      expect.objectContaining({ visitContext: chosenVisit }),
+    expect(mockedUseStartVisitIfNeeded).toHaveBeenCalledWith('patient-1');
+    expect(mockedLaunch).toHaveBeenCalledWith(
+      'special-order-form-entry-workspace',
+      expect.objectContaining({ form: expect.objectContaining({ uuid: 'histo-form', visitUuid: 'visit-a' }) }),
+      expect.objectContaining({ visitContext: visitA }),
+      expect.objectContaining({ visitContext: visitA }),
     );
   });
 
-  it('uses the visit it was opened with when the patient chart has none', async () => {
-    mockedUsePatientChartStore.mockReturnValue({ visitContext: null });
-    const passedVisit = { uuid: 'visit-passed' } as Visit;
-    renderWorkspace(passedVisit);
+  it('uses the visit picked after the service area was clicked, not the one the panel was opened with', async () => {
+    // The panel was opened during visit A, which has since ended; the user starts visit B
+    // when asked after clicking the service area.
+    startVisitIfNeeded.mockImplementation(async () => {
+      chart.setVisit(visitB);
+      return true;
+    });
+    renderWorkspace(visitA);
 
     await userEvent.click(screen.getByRole('button', { name: 'Histopathology' }));
 
-    expect(launchForm).toHaveBeenCalledWith(
-      expect.objectContaining({ form: expect.objectContaining({ visitUuid: 'visit-passed' }) }),
+    expect(startVisitIfNeeded).toHaveBeenCalled();
+    expect(mockedLaunch).toHaveBeenCalledWith(
+      'special-order-form-entry-workspace',
+      expect.objectContaining({ form: expect.objectContaining({ visitUuid: 'visit-b' }) }),
+      expect.objectContaining({ visitContext: visitB }),
+      expect.objectContaining({ visitContext: visitB }),
+    );
+  });
+
+  it('waits for the chart to receive a visit that was just started', async () => {
+    startVisitIfNeeded.mockImplementation(async () => {
+      setTimeout(() => chart.setVisit(visitB), 50);
+      return true;
+    });
+    renderWorkspace(undefined);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Histopathology' }));
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+
+    expect(mockedLaunch).toHaveBeenCalledWith(
+      'special-order-form-entry-workspace',
+      expect.objectContaining({ form: expect.objectContaining({ visitUuid: 'visit-b' }) }),
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  it('opens nothing when the user closes the visit prompt', async () => {
+    startVisitIfNeeded.mockResolvedValue(false);
+    renderWorkspace(visitA);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Histopathology' }));
+
+    expect(mockedLaunch).not.toHaveBeenCalled();
+  });
+
+  it('shows an error instead of opening the form when there is still no visit', async () => {
+    jest.useFakeTimers();
+    try {
+      renderWorkspace(visitA);
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      await user.click(screen.getByRole('button', { name: 'Histopathology' }));
+      await act(async () => {
+        jest.advanceTimersByTime(6000);
+      });
+
+      expect(mockedLaunch).not.toHaveBeenCalled();
+      expect(mockedSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'error', subtitle: 'Start or choose a visit before ordering.' }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
