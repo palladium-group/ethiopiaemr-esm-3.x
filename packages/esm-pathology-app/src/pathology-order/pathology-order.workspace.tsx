@@ -31,14 +31,20 @@ const PATIENT_CHART_STORE = 'patient-chart-global-store';
 const VISIT_WAIT_MS = 5000;
 
 /**
- * The visit open in the patient chart right now. Read from the chart's store rather
- * than from render-time values, which still hold the visit from before the user was
- * asked to pick or start one. A visit that was just started can reach the store a
- * moment later, so this waits briefly for it.
+ * The patient's open visit as the patient chart holds it right now. Read from the
+ * chart's store rather than from render-time values, which still hold the visit from
+ * before the user was asked to pick or start one. The store sets the patient and the
+ * visit separately, so while switching patients it can hold the previous patient's
+ * visit; a visit is accepted only if it belongs to this patient and is still open.
+ * Pathology orders go into open visits only. A visit that was just started can reach
+ * the store a moment later, so this waits briefly for it.
  */
 function currentChartVisit(patientUuid: string): Promise<Visit | null> {
   const store = getGlobalStore<{ patientUuid: string; visitContext: Visit | null }>(PATIENT_CHART_STORE);
-  const visitOf = (state) => (state?.patientUuid === patientUuid ? state?.visitContext ?? null : null);
+  const visitOf = (state) => {
+    const visit = state?.patientUuid === patientUuid ? state?.visitContext : null;
+    return visit && visit.patient?.uuid === patientUuid && !visit.stopDatetime ? visit : null;
+  };
   const now = visitOf(store?.getState());
   if (now || !store) {
     return Promise.resolve(now);
@@ -114,7 +120,7 @@ export default function PathologyOrderWorkspace({ groupProps, workspaceProps }: 
         showSnackbar({
           kind: 'error',
           title: t('cannotOpenPathologyForm', 'Cannot open the pathology order form'),
-          subtitle: t('pathologyOrderNeedsVisit', 'Start or choose a visit before ordering.'),
+          subtitle: t('pathologyOrderNeedsVisit', 'Start or choose an open visit before ordering.'),
         });
         return;
       }
