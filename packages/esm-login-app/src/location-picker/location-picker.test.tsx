@@ -20,7 +20,7 @@ import {
 } from '../../__mocks__/locations.mock';
 import { mockConfig } from '../../__mocks__/config.mock';
 import renderWithRouter from '../test-helpers/render-with-router';
-import LocationPickerView, { isSafeReturnUrl } from './location-picker-view.component';
+import LocationPickerView, { getSafeReturnTarget } from './location-picker-view.component';
 
 const firstLocation = mockResolvedLoginLocationsResponse.data.results[0];
 const secondLocation = mockResolvedLoginLocationsResponse.data.results[1];
@@ -344,38 +344,59 @@ describe('LocationPickerView', () => {
   });
 });
 
-describe('isSafeReturnUrl', () => {
+describe('getSafeReturnTarget', () => {
   it('rejects an absolute external URL', () => {
-    expect(isSafeReturnUrl('https://evil.com/openmrs/spa/home')).toBe(false);
+    expect(getSafeReturnTarget('https://evil.com/openmrs/spa/home')).toBeNull();
   });
 
   it('accepts an absolute same-origin SPA URL', () => {
-    const sameOriginSpaUrl = `${window.location.origin}/openmrs/spa/home`;
-    expect(isSafeReturnUrl(sameOriginSpaUrl)).toBe(true);
+    expect(getSafeReturnTarget(`${window.location.origin}/openmrs/spa/home`)).toBe('/openmrs/spa/home');
   });
 
   it('rejects a protocol-relative external URL', () => {
-    expect(isSafeReturnUrl('//evil.com/openmrs/spa/home')).toBe(false);
+    expect(getSafeReturnTarget('//evil.com/openmrs/spa/home')).toBeNull();
   });
 
-  it('accepts a same-origin URL outside the SPA base', () => {
-    expect(isSafeReturnUrl('/openmrs/admin/index.htm')).toBe(true);
+  it('rejects a same-origin URL outside the SPA base', () => {
+    expect(getSafeReturnTarget('/openmrs/admin/index.htm')).toBeNull();
   });
 
   it('rejects a javascript: URL', () => {
-    expect(isSafeReturnUrl('javascript:alert(1)')).toBe(false);
+    expect(getSafeReturnTarget('javascript:alert(1)')).toBeNull();
   });
 
   it('rejects an empty string', () => {
-    expect(isSafeReturnUrl('')).toBe(false);
+    expect(getSafeReturnTarget('')).toBeNull();
   });
 
   it('accepts a valid same-origin SPA path', () => {
-    expect(isSafeReturnUrl('/openmrs/spa/home')).toBe(true);
+    expect(getSafeReturnTarget('/openmrs/spa/home')).toBe('/openmrs/spa/home');
   });
 
   it('accepts a valid same-origin SPA sub-path', () => {
-    expect(isSafeReturnUrl('/openmrs/spa/patient/123/chart')).toBe(true);
+    expect(getSafeReturnTarget('/openmrs/spa/patient/123/chart')).toBe('/openmrs/spa/patient/123/chart');
+  });
+
+  it('keeps the query string and the hash', () => {
+    expect(getSafeReturnTarget('/openmrs/spa/home?tab=visits#summary')).toBe('/openmrs/spa/home?tab=visits#summary');
+  });
+
+  it('rejects a same-origin URL whose path starts with a double slash', () => {
+    expect(getSafeReturnTarget(`${window.location.origin}//evil.example/x`)).toBeNull();
+  });
+
+  it('rejects a same-origin URL whose path starts with a slash and a backslash', () => {
+    expect(getSafeReturnTarget(`${window.location.origin}/\\evil.example/x`)).toBeNull();
+  });
+
+  it('rejects a path that contains the origin', () => {
+    expect(getSafeReturnTarget(`/${window.location.origin}/evil.example/x`)).toBeNull();
+    expect(getSafeReturnTarget(`/openmrs/spa/${window.location.origin}/x`)).toBeNull();
+  });
+
+  it('rejects a query string or hash that contains the origin', () => {
+    expect(getSafeReturnTarget(`/openmrs/spa/home?next=${window.location.origin}/x`)).toBeNull();
+    expect(getSafeReturnTarget(`/openmrs/spa/home#${window.location.origin}/x`)).toBeNull();
   });
 });
 
@@ -389,45 +410,47 @@ describe('returnToUrl open-redirect protection', () => {
     mockNavigate.mockClear();
   });
 
-  it('rejects an external returnToUrl and falls back to loginSuccess', async () => {
+  async function confirmLocationWithReturnToUrl(returnToUrl: string) {
     const user = userEvent.setup();
 
-    renderWithRouter(LocationPickerView, {}, { routes: ['?returnToUrl=https://evil.com/steal-creds'] });
+    renderWithRouter(LocationPickerView, {}, { routes: [`?returnToUrl=${encodeURIComponent(returnToUrl)}`] });
 
     const location = await screen.findByRole('radio', { name: firstLocation.display });
     await user.click(location);
-
-    const submitButton = screen.getByRole('button', { name: /confirm/i });
-    await user.click(submitButton);
+    await user.click(screen.getByRole('button', { name: /confirm/i }));
 
     await waitFor(() => {
       expect(mockSetSessionLocation).toHaveBeenCalledWith(firstLocation.uuid, expect.anything());
     });
+  }
+
+  it.each([
+    ['an external URL', 'https://evil.com/steal-creds'],
+    ['a path that contains the origin', `/${window.location.origin}/evil.example/x`],
+    ['a path outside the SPA base', '/openmrs/admin/index.htm'],
+    ['a query string that contains the origin', `/openmrs/spa/home?next=${window.location.origin}/x`],
+  ])('rejects %s and navigates to loginSuccess', async (_, returnToUrl) => {
+    await confirmLocationWithReturnToUrl(returnToUrl);
 
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith({ to: mockConfig.links.loginSuccess });
     });
-
-    expect(mockNavigate).not.toHaveBeenCalledWith({ to: 'https://evil.com/steal-creds' });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
   it('accepts a valid same-origin SPA returnToUrl', async () => {
-    const user = userEvent.setup();
-
-    renderWithRouter(LocationPickerView, {}, { routes: ['?returnToUrl=/openmrs/spa/home'] });
-
-    const location = await screen.findByRole('radio', { name: firstLocation.display });
-    await user.click(location);
-
-    const submitButton = screen.getByRole('button', { name: /confirm/i });
-    await user.click(submitButton);
-
-    await waitFor(() => {
-      expect(mockSetSessionLocation).toHaveBeenCalledWith(firstLocation.uuid, expect.anything());
-    });
+    await confirmLocationWithReturnToUrl('/openmrs/spa/home');
 
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith({ to: '/openmrs/spa/home' });
+    });
+  });
+
+  it('passes an absolute same-origin URL to navigate() as a path with its query string and hash', async () => {
+    await confirmLocationWithReturnToUrl(`${window.location.origin}/openmrs/spa/home?tab=visits#summary`);
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith({ to: '/openmrs/spa/home?tab=visits#summary' });
     });
   });
 });

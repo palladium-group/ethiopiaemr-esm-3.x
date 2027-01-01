@@ -17,18 +17,28 @@ import type { LoginReferrer } from '../login/login.component';
 import styles from './location-picker.scss';
 
 /**
- * Validates that a returnToUrl is safe to navigate to.
- * Only same-origin URLs are permitted, preventing open-redirect attacks after login.
+ * Returns the path to navigate to for a returnToUrl, or null if the URL is not safe.
+ * Only paths under the SPA base are permitted, preventing open-redirect attacks after login.
+ * navigate() removes the first copy of the origin anywhere in its target, so a target that
+ * still contains the origin is rejected.
  */
-export function isSafeReturnUrl(url: string): boolean {
-  if (!url) {
-    return false;
+export function getSafeReturnTarget(url: string): string | null {
+  if (!url || url.includes('\\')) {
+    return null;
   }
   try {
     const parsed = new URL(url, window.location.origin);
-    return parsed.origin === window.location.origin;
+    if (parsed.origin !== window.location.origin) {
+      return null;
+    }
+    const spaBase = window.getOpenmrsSpaBase().replace(/\/?$/, '/');
+    const target = parsed.pathname + parsed.search + parsed.hash;
+    if (!target.startsWith(spaBase) || target.includes(window.location.origin)) {
+      return null;
+    }
+    return target;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -91,8 +101,9 @@ const LocationPickerView: React.FC<LocationPickerProps> = ({ hideWelcomeMessage,
           navigate({ to: '${openmrsSpaBase}' + referrer });
           return;
         }
-        if (returnToUrl && isSafeReturnUrl(returnToUrl)) {
-          navigate({ to: returnToUrl });
+        const returnTarget = returnToUrl ? getSafeReturnTarget(returnToUrl) : null;
+        if (returnTarget) {
+          navigate({ to: returnTarget });
         } else {
           navigate({ to: config.links.loginSuccess });
         }
