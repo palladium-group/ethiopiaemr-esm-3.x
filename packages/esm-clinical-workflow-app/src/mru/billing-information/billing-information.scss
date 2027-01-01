@@ -247,6 +247,18 @@
     outline: 2px solid colors.$blue-60;
     outline-offset: 2px;
   }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+    background: colors.$gray-10;
+    border-color: colors.$gray-20;
+  }
+}
+
+.cbhiIneligibleNote {
+  @include type.type-style('helper-text-01');
+  color: colors.$red-60;
 }
 
 .cbhiResultCardSelected {

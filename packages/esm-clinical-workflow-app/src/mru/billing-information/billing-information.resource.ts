@@ -15,6 +15,92 @@ import {
   hasAttributeValue,
 } from './billing-constants';
 
+export type PendingBillingOperation = {
+  visitUuid: string;
+  billUuid?: string;
+  billingTypeUuid: string;
+  serviceUuid: string;
+  priceUuid: string;
+};
+
+const PENDING_BILLING_STORAGE_PREFIX = 'ethiopiaemr:pendingBilling:';
+
+export const loadPendingBillingOperation = (visitUuid?: string): PendingBillingOperation | null => {
+  if (!visitUuid || typeof sessionStorage === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = sessionStorage.getItem(`${PENDING_BILLING_STORAGE_PREFIX}${visitUuid}`);
+    return raw ? (JSON.parse(raw) as PendingBillingOperation) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const savePendingBillingOperation = (op: PendingBillingOperation | null, visitUuid?: string) => {
+  const keyUuid = op?.visitUuid ?? visitUuid;
+  if (!keyUuid || typeof sessionStorage === 'undefined') {
+    return;
+  }
+  try {
+    if (op) {
+      sessionStorage.setItem(`${PENDING_BILLING_STORAGE_PREFIX}${keyUuid}`, JSON.stringify(op));
+    } else {
+      sessionStorage.removeItem(`${PENDING_BILLING_STORAGE_PREFIX}${keyUuid}`);
+    }
+  } catch {
+    // Ignore storage unavailability; server-side bill lookup remains authoritative
+  }
+};
+
+const extractBillableServiceUuid = (billableService: unknown): string | null => {
+  if (typeof billableService === 'string') {
+    return billableService.split(':')[0]?.trim() || null;
+  }
+  if (billableService && typeof billableService === 'object' && 'uuid' in billableService) {
+    return String((billableService as { uuid?: unknown }).uuid ?? '').trim() || null;
+  }
+  return null;
+};
+
+/**
+ * Checks the server for an existing non-voided, non-cancelled bill for the patient and service
+ * created during the active visit so retries or lost POST responses never create duplicate bills.
+ */
+export const findExistingVisitConsultationBill = async (
+  patientUuid: string,
+  serviceUuid: string,
+  visitStartDatetime?: string,
+): Promise<{ uuid: string } | null> => {
+  const response = await openmrsFetch(
+    `${restBaseUrl}/cashier/bill?v=custom:(uuid,status,voided,dateCreated,lineItems)&patientUuid=${patientUuid}`,
+  );
+  const bills =
+    (response?.data?.results as Array<{
+      uuid: string;
+      status?: string;
+      voided?: boolean;
+      dateCreated?: string;
+      lineItems?: Array<{ voided?: boolean; billableService?: unknown }>;
+    }>) ?? [];
+
+  const visitStartMs = visitStartDatetime ? dayjs(visitStartDatetime).valueOf() - 60_000 : null;
+
+  return (
+    bills.find((bill) => {
+      if (bill.voided || bill.status === 'CANCELLED') {
+        return false;
+      }
+      if (visitStartMs !== null && bill.dateCreated && dayjs(bill.dateCreated).valueOf() < visitStartMs) {
+        return false;
+      }
+      return (bill.lineItems ?? []).some(
+        (item) => !item.voided && extractBillableServiceUuid(item.billableService) === serviceUuid,
+      );
+    }) ?? null
+  );
+};
+
 /**
  * Creates a cashier bill for the selected billable item
  */
@@ -56,16 +142,40 @@ export const createCashierBill = async (
   });
 };
 
+export type ServicePriceLike = {
+  uuid: string;
+  name?: string;
+  price: number;
+  paymentMode?: { uuid?: string };
+};
+
+export const findMatchingServicePrice = <T extends ServicePriceLike>(
+  service: { servicePrices?: T[] } | undefined,
+  paymentModeUuid?: string,
+  selectedPrice?: T,
+): T | undefined => {
+  if (!paymentModeUuid) {
+    return undefined;
+  }
+  return (
+    service?.servicePrices?.find((price) => price.paymentMode?.uuid === paymentModeUuid) ??
+    (selectedPrice?.paymentMode?.uuid === paymentModeUuid ? selectedPrice : undefined)
+  );
+};
+
 export const createBillingFormSchema = (
   t: TFunction,
   billingTypes?: Array<{ uuid: string; name?: string; attributeTypes?: Array<{ uuid: string; required?: boolean }> }>,
   isEditMode = false,
   hasValidCard = false,
+  isCbhiManualEntryEnabled = false,
 ) => {
   return z
     .object({
       billingTypeUuid: z.string().optional(),
       attributes: z.record(z.string(), z.any()).optional(),
+      cbhiEligibilityStatus: z.string().nullable().optional(),
+      cbhiMemberSuspended: z.boolean().nullable().optional(),
       billableItem: z
         .object({
           id: z.string(),
@@ -140,16 +250,49 @@ export const createBillingFormSchema = (
             });
           }
 
-          const expiryDate =
-            data.attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate] ??
-            data.attributes?.cbhiExpiryDate ??
-            data.attributes?.expiryDate;
-          if (!hasAttributeValue(expiryDate)) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: t('cbhiExpiryDateRequired', 'CBHI Expiry Date is required'),
-              path: ['attributes', CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate],
-            });
+          if (isCbhiManualEntryEnabled) {
+            const expiryDate =
+              data.attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate] ??
+              data.attributes?.cbhiExpiryDate ??
+              data.attributes?.expiryDate;
+            if (!hasAttributeValue(expiryDate)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: t('cbhiExpiryDateRequired', 'CBHI Expiry Date is required'),
+                path: ['attributes', CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate],
+              });
+            }
+          } else {
+            const hasExplicitEligibilityState =
+              data.cbhiEligibilityStatus !== undefined || data.cbhiMemberSuspended !== undefined;
+            if (!isEditMode || hasExplicitEligibilityState) {
+              const normalizedStatus = data.cbhiEligibilityStatus?.trim().toUpperCase();
+              if (data.cbhiMemberSuspended === true) {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: t(
+                    'cbhiMemberSuspendedError',
+                    'Selected CBHI member is suspended and cannot be billed under CBHI',
+                  ),
+                  path: ['cbhiEligibilityStatus'],
+                });
+              } else if (normalizedStatus !== 'ACTIVE') {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: normalizedStatus
+                    ? t(
+                        'cbhiMemberInactiveError',
+                        'Selected CBHI member is not active (status: {{status}}) and cannot be billed under CBHI',
+                        { status: data.cbhiEligibilityStatus?.trim() },
+                      )
+                    : t(
+                        'cbhiMemberUnverifiedError',
+                        'Selected CBHI member eligibility could not be verified (ACTIVE status is required)',
+                      ),
+                  path: ['cbhiEligibilityStatus'],
+                });
+              }
+            }
           }
         } else if (isShiPaymentMode(data.billingTypeUuid, selectedBillingType?.name)) {
           const shiId = data.attributes?.[SHI_ATTRIBUTE_UUIDS.shiId] ?? data.attributes?.shiId;
@@ -182,11 +325,28 @@ export const createBillingFormSchema = (
         }
       }
 
+      // Validate billable item has a tariff matching the selected payment mode
+      if (data.billableItem && data.billingTypeUuid) {
+        if (!findMatchingServicePrice(data.billableItem.service, data.billingTypeUuid, data.billableItem.price)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: t(
+              'billableServiceTariffMismatch',
+              'No configured price exists for the selected service under this payment method.',
+            ),
+            path: ['billableItem'],
+          });
+        }
+      }
+
       // Validate cash point is required if billable item is selected
       if (data.billableItem && !data.cashPointUuid) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: t('cashPointRequired', 'Cash point is required when a billable item is selected'),
+          message: t(
+            'cashPointRequired',
+            'No active cash point is available. Please configure a cash point before creating a bill.',
+          ),
           path: ['cashPointUuid'],
         });
       }
@@ -194,6 +354,18 @@ export const createBillingFormSchema = (
 };
 
 export type BillingFormData = z.infer<ReturnType<typeof createBillingFormSchema>>;
+
+export const collectFormErrorMessages = (errors: Record<string, unknown> | undefined): string[] => {
+  const walk = (node: unknown): string[] => {
+    if (!node || typeof node !== 'object') {
+      return [];
+    }
+    const { message, ref: _ref, type: _type, ...rest } = node as Record<string, unknown>;
+    const own = typeof message === 'string' && message.trim() ? [message.trim()] : [];
+    return [...own, ...Object.values(rest).flatMap(walk)];
+  };
+  return Array.from(new Set(walk(errors)));
+};
 
 export const CBHI_VISIT_ATTRIBUTE_FIELDS = [
   'id',

@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Button, InlineLoading, Search, Tag } from '@carbon/react';
+import { Button, InlineLoading, InlineNotification, Search, Tag } from '@carbon/react';
 import type { TFunction } from 'i18next';
-import { useCbhiSearch, type CbhiEligibilityMember, type CbhiPersistFields } from '../hooks/useCbhiSearch';
+import {
+  isCbhiMemberEligible,
+  useCbhiSearch,
+  type CbhiEligibilityMember,
+  type CbhiPersistFields,
+} from '../hooks/useCbhiSearch';
+import { getErrorMessage } from '../../../triage/triage-queue-assignment.resource';
 
 import styles from '../billing-information.scss';
 
@@ -20,44 +26,57 @@ const toPersistFields = (member: CbhiEligibilityMember): CbhiPersistFields => ({
   cbhiId: member.cbhiId,
   // BE always sends insuredId as null; store eligibility id on the insuredId attribute
   insuredId: member.id,
+  status: member.status ?? null,
+  suspended: member.suspended ?? false,
 });
 
 const ResultCard: React.FC<{
   member: CbhiEligibilityMember;
   onSelect: () => void;
   t: TFunction;
-}> = ({ member, onSelect, t }) => (
-  <button type="button" className={styles.cbhiResultCard} onClick={onSelect}>
-    <div className={styles.cbhiResultCardHeader}>
-      <span className={styles.cbhiResultCardName}>{member.fullName}</span>
-      {member.status && (
-        <Tag size="sm" type={member.status === 'ACTIVE' ? 'green' : 'gray'}>
-          {member.status}
+}> = ({ member, onSelect, t }) => {
+  const eligible = isCbhiMemberEligible(member);
+  const normalizedStatus = member.status?.trim();
+  const ineligibilityReason = member.suspended
+    ? t('cbhiMemberSuspended', 'Suspended — cannot be billed as CBHI')
+    : normalizedStatus
+    ? t('cbhiMemberInactive', 'Status {{status}} — only ACTIVE members can be billed as CBHI', {
+        status: normalizedStatus,
+      })
+    : t('cbhiMemberStatusUnknown', 'Unverified status — only ACTIVE members can be billed as CBHI');
+
+  return (
+    <button type="button" className={styles.cbhiResultCard} onClick={onSelect} disabled={!eligible}>
+      <div className={styles.cbhiResultCardHeader}>
+        <span className={styles.cbhiResultCardName}>{member.fullName}</span>
+        <Tag size="sm" type={eligible ? 'green' : normalizedStatus ? 'red' : 'gray'}>
+          {member.suspended ? t('suspended', 'SUSPENDED') : normalizedStatus || t('statusUnknown', 'UNKNOWN')}
         </Tag>
-      )}
-    </div>
-    <div className={styles.cbhiResultCardMeta}>
-      <span>
-        <strong>{t('cbhiId', 'CBHI ID')}:</strong> {member.cbhiId}
-      </span>
-      {member.accountNo && (
+      </div>
+      <div className={styles.cbhiResultCardMeta}>
         <span>
-          <strong>{t('accountNo', 'Account No')}:</strong> {member.accountNo}
+          <strong>{t('cbhiId', 'CBHI ID')}:</strong> {member.cbhiId}
         </span>
-      )}
-      {member.membershipType && (
-        <span>
-          <strong>{t('membershipType', 'Membership')}:</strong> {member.membershipType}
-        </span>
-      )}
-    </div>
-    <div className={styles.cbhiResultCardMeta}>
-      {[member.gender, member.relationshipType, member.age != null ? `${member.age} yrs` : null]
-        .filter(Boolean)
-        .join(' · ')}
-    </div>
-  </button>
-);
+        {member.accountNo && (
+          <span>
+            <strong>{t('accountNo', 'Account No')}:</strong> {member.accountNo}
+          </span>
+        )}
+        {member.membershipType && (
+          <span>
+            <strong>{t('membershipType', 'Membership')}:</strong> {member.membershipType}
+          </span>
+        )}
+      </div>
+      <div className={styles.cbhiResultCardMeta}>
+        {[member.gender, member.relationshipType, member.age != null ? `${member.age} yrs` : null]
+          .filter(Boolean)
+          .join(' · ')}
+      </div>
+      {!eligible && <div className={styles.cbhiIneligibleNote}>{ineligibilityReason}</div>}
+    </button>
+  );
+};
 
 export const CbhiMemberSearch: React.FC<CbhiMemberSearchProps> = ({
   t,
@@ -68,7 +87,7 @@ export const CbhiMemberSearch: React.FC<CbhiMemberSearchProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   // Local selection drives UI immediately so other cards hide on click
   const [pickedMember, setPickedMember] = useState<CbhiPersistFields | null>(selectedMember);
-  const { results, isLoading } = useCbhiSearch(searchTerm);
+  const { results, isLoading, error } = useCbhiSearch(searchTerm);
 
   useEffect(() => {
     setPickedMember(selectedMember);
@@ -95,6 +114,9 @@ export const CbhiMemberSearch: React.FC<CbhiMemberSearchProps> = ({
   };
 
   const handleSelect = (member: CbhiEligibilityMember) => {
+    if (!isCbhiMemberEligible(member)) {
+      return;
+    }
     const fields = toPersistFields(member);
     setPickedMember(fields);
     onMemberSelected(fields);
@@ -115,7 +137,20 @@ export const CbhiMemberSearch: React.FC<CbhiMemberSearchProps> = ({
 
       {isLoading && !hasSelection && <InlineLoading description={t('searchingCbhi', 'Searching CBHI records...')} />}
 
-      {!isLoading && showResults && results.length === 0 && (
+      {!isLoading && showResults && error && (
+        <InlineNotification
+          kind="warning"
+          title={t('cbhiSearchError', 'CBHI Search Failed')}
+          subtitle={t('cbhiSearchErrorDetail', 'Could not fetch CBHI records: {{error}}', {
+            error: getErrorMessage(error) || t('unknownError', 'Unknown error'),
+            interpolation: { escapeValue: false },
+          })}
+          lowContrast
+          hideCloseButton
+        />
+      )}
+
+      {!isLoading && showResults && !error && results.length === 0 && (
         <p className={styles.cbhiEmptyState}>{t('noCbhiResults', 'No CBHI members found')}</p>
       )}
 

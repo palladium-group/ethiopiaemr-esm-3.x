@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
-import { Controller, Control, FieldErrors } from 'react-hook-form';
+import React, { useEffect, useMemo } from 'react';
+import { Control, FieldErrors, useController } from 'react-hook-form';
 import { ComboBox, FormGroup } from '@carbon/react';
 import type { TFunction } from 'i18next';
-import type { BillingFormData } from '../billing-information.resource';
+import { findMatchingServicePrice, type BillingFormData } from '../billing-information.resource';
 import { useBillableServices, type BillableService } from '../hooks/useBillableServices';
 import styles from '../billing-information.scss';
 
@@ -13,6 +13,7 @@ type BillableItemsSelectionProps = {
   selectedPaymentModeUuid?: string;
   isEditMode?: boolean;
   isCardValid?: boolean;
+  lockedServiceUuid?: string;
 };
 
 export const BillableItemsSelection: React.FC<BillableItemsSelectionProps> = ({
@@ -22,36 +23,45 @@ export const BillableItemsSelection: React.FC<BillableItemsSelectionProps> = ({
   selectedPaymentModeUuid,
   isEditMode = false,
   isCardValid = false,
+  lockedServiceUuid,
 }) => {
   const { billableServices, isLoading } = useBillableServices();
+  const { field: billableItemField } = useController({
+    name: 'billableItem',
+    control,
+    rules:
+      !isEditMode && !isCardValid
+        ? { required: t('billableServiceRequired', 'Billable service is required') }
+        : undefined,
+  });
 
-  // Show all enabled billable services regardless of payment mode
+  // Only show enabled clinical consultation services with a configured price for the selected payment mode
   const filteredBillableServices = useMemo(() => {
-    return billableServices
-      .filter((service) => {
-        // Only show enabled services
-        if (service.serviceStatus !== 'ENABLED') {
-          return false;
-        }
+    if (!selectedPaymentModeUuid) {
+      return [];
+    }
 
-        // Only show clinical consultation services
-        return service.serviceType?.display?.toLowerCase() === 'clinical consultation';
-      })
-      .map((service) => {
-        // Find the price for the selected payment mode if available, otherwise use first price
-        const priceForPaymentMode = selectedPaymentModeUuid
-          ? service.servicePrices.find((price) => price.paymentMode.uuid === selectedPaymentModeUuid) ||
-            service.servicePrices[0]
-          : service.servicePrices[0];
-
-        return {
-          id: service.uuid,
-          text: `${service.name}${priceForPaymentMode ? ` - ${priceForPaymentMode.price}` : ''}`,
-          service: service,
-          price: priceForPaymentMode,
-        };
-      });
+    return billableServices.flatMap((service) => {
+      if (
+        service.serviceStatus !== 'ENABLED' ||
+        service.serviceType?.display?.toLowerCase() !== 'clinical consultation'
+      ) {
+        return [];
+      }
+      const price = findMatchingServicePrice(service, selectedPaymentModeUuid);
+      return price ? [{ id: service.uuid, text: `${service.name} - ${price.price}`, service, price }] : [];
+    });
   }, [billableServices, selectedPaymentModeUuid]);
+
+  useEffect(() => {
+    if (!lockedServiceUuid || billableItemField.value?.id === lockedServiceUuid) {
+      return;
+    }
+    const matching = filteredBillableServices.find((item) => item.id === lockedServiceUuid);
+    if (matching) {
+      billableItemField.onChange(matching);
+    }
+  }, [lockedServiceUuid, filteredBillableServices, billableItemField]);
 
   const fieldError = errors.billableItem;
   const errorMessage =
@@ -61,48 +71,35 @@ export const BillableItemsSelection: React.FC<BillableItemsSelectionProps> = ({
       ? String(fieldError)
       : undefined;
 
+  const selectedItemWithUpdatedPrice = billableItemField.value
+    ? filteredBillableServices.find((item) => item.id === billableItemField.value?.id) || billableItemField.value
+    : null;
+
   return (
     <FormGroup className={styles.billableItemsContainer} legendText={t('billableItems', 'Billable Items')}>
-      <Controller
-        name="billableItem"
-        control={control}
-        rules={
-          !isEditMode && !isCardValid
-            ? {
-                required: t('billableServiceRequired', 'Billable service is required'),
-              }
+      <ComboBox
+        id="billable-item-select"
+        titleText={t('selectBillableService', 'Select Billable Service')}
+        items={filteredBillableServices}
+        itemToString={(item) => (item ? item.text : '')}
+        onChange={({ selectedItem }) => billableItemField.onChange(selectedItem || null)}
+        selectedItem={selectedItemWithUpdatedPrice}
+        placeholder={t('selectBillableServicePlaceholder', 'Select a billable service')}
+        disabled={isEditMode || isLoading || isCardValid || !selectedPaymentModeUuid || Boolean(lockedServiceUuid)}
+        invalid={!!fieldError}
+        invalidText={errorMessage}
+        helperText={
+          isCardValid
+            ? t('cardValidConsultationExempt', 'Card is valid. Consultation fee is not required.')
+            : !selectedPaymentModeUuid
+            ? t('selectPaymentMethodFirst', 'Select a payment method first to see configured service prices.')
+            : filteredBillableServices.length === 0
+            ? t(
+                'noBillableItemsForPaymentMode',
+                'No consultation services have a configured price for the selected payment method.',
+              )
             : undefined
         }
-        render={({ field: { onChange, value } }) => {
-          // Update selected item's price when payment mode changes
-          const selectedItemWithUpdatedPrice = value
-            ? filteredBillableServices.find((item) => item.id === value.id) || value
-            : null;
-
-          return (
-            <ComboBox
-              id="billable-item-select"
-              titleText={t('selectBillableService', 'Select Billable Service')}
-              items={filteredBillableServices}
-              itemToString={(item) => (item ? item.text : '')}
-              onChange={({ selectedItem }) => {
-                onChange(selectedItem || null);
-              }}
-              selectedItem={selectedItemWithUpdatedPrice}
-              placeholder={t('selectBillableServicePlaceholder', 'Select a billable service')}
-              disabled={isEditMode || isLoading || isCardValid}
-              invalid={!!fieldError}
-              invalidText={errorMessage}
-              helperText={
-                isCardValid
-                  ? t('cardValidConsultationExempt', 'Card is valid. Consultation fee is not required.')
-                  : filteredBillableServices.length === 0
-                  ? t('noBillableItemsAvailable', 'No billable items available')
-                  : undefined
-              }
-            />
-          );
-        }}
       />
     </FormGroup>
   );

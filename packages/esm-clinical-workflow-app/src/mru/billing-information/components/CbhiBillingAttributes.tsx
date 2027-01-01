@@ -58,6 +58,8 @@ export const CbhiBillingAttributes: React.FC<CbhiBillingAttributesProps> = ({ er
     });
 
     setValue('attributes', nextAttributes, { shouldDirty: true });
+    setValue('cbhiEligibilityStatus', member.status ?? null, { shouldDirty: true });
+    setValue('cbhiMemberSuspended', member.suspended ?? false, { shouldDirty: true });
   };
 
   const handleClearSelection = () => {
@@ -75,6 +77,8 @@ export const CbhiBillingAttributes: React.FC<CbhiBillingAttributesProps> = ({ er
     });
 
     setValue('attributes', nextAttributes, { shouldDirty: true });
+    setValue('cbhiEligibilityStatus', undefined, { shouldDirty: true });
+    setValue('cbhiMemberSuspended', undefined, { shouldDirty: true });
   };
 
   const handleFieldChange = (uuid: string, alias: string, value: string) => {

@@ -4,10 +4,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { TFunction } from 'i18next';
 import { createBillingFormSchema, type BillingFormData } from '../billing-information.resource';
 
-export const useBillingForm = (t: TFunction, billingTypes: any[], isEditMode = false, hasValidCard = false) => {
+export const useBillingForm = (
+  t: TFunction,
+  billingTypes: any[],
+  isEditMode = false,
+  hasValidCard = false,
+  isCbhiManualEntryEnabled = false,
+) => {
   const billingFormSchema = useMemo(
-    () => createBillingFormSchema(t, billingTypes, isEditMode, hasValidCard),
-    [t, billingTypes, isEditMode, hasValidCard],
+    () => createBillingFormSchema(t, billingTypes, isEditMode, hasValidCard, isCbhiManualEntryEnabled),
+    [t, billingTypes, isEditMode, hasValidCard, isCbhiManualEntryEnabled],
   );
 
   const form = useForm<BillingFormData>({

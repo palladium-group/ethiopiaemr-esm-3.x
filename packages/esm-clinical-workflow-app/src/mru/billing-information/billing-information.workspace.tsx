@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
 import { Button, ButtonSet, InlineLoading, Form, InlineNotification } from '@carbon/react';
+import type { FieldErrors } from 'react-hook-form';
 import dayjs from 'dayjs';
 import {
   DefaultWorkspaceProps,
   ExtensionSlot,
+  showSnackbar,
   usePatient,
   useConfig,
   useVisit,
@@ -13,6 +15,8 @@ import { useTranslation } from 'react-i18next';
 
 import type { ClinicalWorkflowConfig } from '../../config-schema';
 import { usePatientCardValidity } from '../../queue-room/usePatientCardValidity';
+import { getErrorMessage } from '../../triage/triage-queue-assignment.resource';
+import { collectFormErrorMessages, type BillingFormData } from './billing-information.resource';
 import {
   usePaymentModes,
   useBillingForm,
@@ -21,6 +25,7 @@ import {
   useBillingFormSubmission,
   useBillingFormHandlers,
   useCashPoints,
+  useCbhiManualEntrySetting,
   useLastVisitPaymentMethod,
 } from './hooks';
 import {
@@ -58,7 +63,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
   const { patient, isLoading } = usePatient(patientUuid);
   const { activeVisit, mutate: mutateVisit } = useVisit(patientUuid);
   const { billingVisitAttributeTypes } = useConfig<ClinicalWorkflowConfig>();
-  const { sessionLocation } = useSession();
+  const { sessionLocation, currentProvider } = useSession();
 
   // Check if we're in edit mode (if visit has payment method attribute, it means billing info already exists)
   const isEditMode = activeVisit?.attributes?.some(
@@ -67,7 +72,8 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
 
   // Custom hooks for data fetching
   const { billingTypes } = usePaymentModes();
-  const { cashPoints } = useCashPoints();
+  const { cashPoints, isLoading: isLoadingCashPoints, error: cashPointsError } = useCashPoints();
+  const { isManualEntryEnabled: isCbhiManualEntryEnabled } = useCbhiManualEntrySetting();
 
   // Card validity and last visit payment method
   const { hasValidCard, cardExpiryDate } = usePatientCardValidity(patientUuid);
@@ -83,8 +89,24 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
     watch,
     getValues,
     setValue,
-    formState: { errors, isDirty },
-  } = useBillingForm(t, billingTypes, isEditMode, hasValidCard);
+    formState: { errors, isDirty, submitCount },
+  } = useBillingForm(t, billingTypes, isEditMode, hasValidCard, isCbhiManualEntryEnabled);
+
+  const formErrorMessages = collectFormErrorMessages(errors);
+
+  const handleFormInvalid = (validationErrors: FieldErrors<BillingFormData>) => {
+    const messages = collectFormErrorMessages(validationErrors);
+    showSnackbar({
+      title: t('cannotSaveBillingInfo', 'Cannot save billing information'),
+      subtitle:
+        messages.length > 0
+          ? messages.join(' • ')
+          : t('checkRequiredFields', 'Please complete all required billing fields and try again.'),
+      kind: 'warning',
+      isLowContrast: true,
+      timeoutInMs: 7000,
+    });
+  };
 
   // Watch form values
   const billingTypeUuid = watch('billingTypeUuid');
@@ -113,10 +135,15 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
   });
 
   // Form submission handler
-  const { handleSubmit: handleFormSubmit, isSubmitting } = useBillingFormSubmission({
+  const {
+    handleSubmit: handleFormSubmit,
+    isSubmitting,
+    pendingBill,
+  } = useBillingFormSubmission({
     activeVisit: activeVisit
       ? {
           uuid: activeVisit.uuid,
+          startDatetime: activeVisit.startDatetime,
           attributes: activeVisit.attributes as Array<{
             uuid: string;
             attributeType: { uuid: string };
@@ -145,10 +172,19 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
     promptBeforeClosing(() => isDirty);
   }, [promptBeforeClosing, isDirty]);
 
-  // Reset billable item when payment method changes
+  // Restore locked payment method if reopening an unresolved partial billing operation
   useEffect(() => {
-    setValue('billableItem', null, { shouldDirty: true });
-  }, [billingTypeUuid, setValue]);
+    if (pendingBill && billingTypeUuid !== pendingBill.billingTypeUuid) {
+      setValue('billingTypeUuid', pendingBill.billingTypeUuid, { shouldDirty: false });
+    }
+  }, [pendingBill, billingTypeUuid, setValue]);
+
+  // Reset billable item when payment method changes (unless locked by an unresolved bill)
+  useEffect(() => {
+    if (!pendingBill) {
+      setValue('billableItem', null, { shouldDirty: true });
+    }
+  }, [billingTypeUuid, pendingBill, setValue]);
 
   // Auto-select first cashpoint for the location when creating a bill
   useEffect(() => {
@@ -162,6 +198,76 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
       }
     }
   }, [sessionLocation?.uuid, cashPoints, setValue]);
+
+  const notifications: Array<{ key: string; kind: 'warning' | 'error'; title: string; subtitle: string }> = [];
+  if (!activeVisit?.uuid) {
+    notifications.push({
+      key: 'no-visit',
+      kind: 'warning',
+      title: t('noActiveVisit', 'No Active Visit'),
+      subtitle: t(
+        'noActiveVisitWarning',
+        'This patient does not have an active visit. Start a visit before saving billing information.',
+      ),
+    });
+  }
+  if (!isEditMode && !hasValidCard) {
+    if (cashPointsError) {
+      notifications.push({
+        key: 'cashpoint-error',
+        kind: 'error',
+        title: t('cashPointLoadError', 'Failed to Load Cash Points'),
+        subtitle: t(
+          'cashPointLoadErrorDetail',
+          'Could not fetch cash points ({{error}}). Bills cannot be created until cash points are available.',
+          {
+            error: getErrorMessage(cashPointsError) || t('unknownError', 'Unknown error'),
+            interpolation: { escapeValue: false },
+          },
+        ),
+      });
+    } else if (!isLoadingCashPoints && cashPoints.length === 0) {
+      notifications.push({
+        key: 'missing-cashpoint',
+        kind: 'warning',
+        title: t('missingCashPoint', 'No Cash Point Configured'),
+        subtitle: t(
+          'missingCashPointWarning',
+          'No active cash points are configured. A bill cannot be created until an administrator adds a cash point.',
+        ),
+      });
+    }
+    if (!currentProvider?.uuid) {
+      notifications.push({
+        key: 'missing-provider',
+        kind: 'warning',
+        title: t('missingProvider', 'No Provider / Cashier Profile'),
+        subtitle: t(
+          'missingProviderWarning',
+          'Your user account is not linked to a provider profile. A cashier bill cannot be created until a provider profile is linked.',
+        ),
+      });
+    }
+  }
+  if (pendingBill) {
+    notifications.push({
+      key: 'pending-bill',
+      kind: 'warning',
+      title: t('unresolvedBillingLockedTitle', 'Unresolved Billing Operation'),
+      subtitle: t(
+        'unresolvedBillingBanner',
+        'A bill has already been created for this visit, but visit billing details have not finished saving. Payment method and billable service are locked — click Save & Close to retry without creating a duplicate bill.',
+      ),
+    });
+  }
+  if (submitCount > 0 && formErrorMessages.length > 0) {
+    notifications.push({
+      key: 'form-errors',
+      kind: 'warning',
+      title: t('fixFormErrors', 'Please resolve the following before saving'),
+      subtitle: formErrorMessages.join(' • '),
+    });
+  }
 
   if (isLoading) {
     return <InlineLoading status="active" iconDescription="Loading" description="Loading billing information..." />;
@@ -179,8 +285,20 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
           }}
         />
       )}
-      <Form className={styles.form} onSubmit={handleSubmit(handleFormSubmit)}>
+      <Form className={styles.form} onSubmit={handleSubmit(handleFormSubmit, handleFormInvalid)}>
         <div className={styles.billingInformationContainer}>
+          {notifications.map(({ key, kind, title, subtitle }) => (
+            <InlineNotification
+              key={key}
+              kind={kind}
+              title={title}
+              subtitle={subtitle}
+              lowContrast
+              hideCloseButton
+              style={{ marginBottom: '1rem' }}
+            />
+          ))}
+
           {hasValidCard && (
             <InlineNotification
               kind="info"
@@ -203,6 +321,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
             selectedBillingTypeUuid={billingTypeUuid}
             onSelectBillingType={handleBillingTypeChange}
             t={t}
+            disabled={Boolean(pendingBill)}
           />
 
           {/* CBHI */}
@@ -233,6 +352,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
             selectedPaymentModeUuid={billingTypeUuid}
             isEditMode={isEditMode}
             isCardValid={hasValidCard}
+            lockedServiceUuid={pendingBill?.serviceUuid}
           />
         </div>
         <ButtonSet className={styles.buttonSet}>
@@ -245,8 +365,8 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
           </Button>
           <Button
             disabled={
-              !isDirty ||
-              (isEditMode ? isSubmitting : false) ||
+              (!isDirty && !pendingBill) ||
+              isSubmitting ||
               (isCbhiPaymentMode(billingTypeUuid, selectedBillingType?.name) &&
                 !hasAttributeValue(attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiId] ?? attributes?.cbhiId)) ||
               (isShiPaymentMode(billingTypeUuid, selectedBillingType?.name) &&
