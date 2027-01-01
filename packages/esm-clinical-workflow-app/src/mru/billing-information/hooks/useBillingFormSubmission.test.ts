@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { showSnackbar, useConfig, useSession } from '@openmrs/esm-framework';
 import {
   createCashierBill,
+  findExistingVisitConsultationBill,
   saveLastConsultationDate,
   updateVisitWithBillingInformation,
   type BillingFormData,
@@ -20,6 +21,7 @@ jest.mock('../billing-information.resource', () => {
   return {
     ...actual,
     createCashierBill: jest.fn(),
+    findExistingVisitConsultationBill: jest.fn(),
     updateVisitWithBillingInformation: jest.fn(),
     saveLastConsultationDate: jest.fn(),
   };
@@ -29,6 +31,7 @@ const mockedShowSnackbar = showSnackbar as jest.Mock;
 const mockedUseConfig = useConfig as jest.Mock;
 const mockedUseSession = useSession as jest.Mock;
 const mockedCreateCashierBill = createCashierBill as jest.Mock;
+const mockedFindExistingBill = findExistingVisitConsultationBill as jest.Mock;
 const mockedUpdateVisit = updateVisitWithBillingInformation as jest.Mock;
 const mockedSaveConsultationDate = saveLastConsultationDate as jest.Mock;
 
@@ -47,6 +50,12 @@ describe('useBillingFormSubmission', () => {
     uuid: 'test-price-cbhi-001',
     name: 'CBHI Tariff',
     price: 50,
+    paymentMode: { uuid: PAYMENT_MODE_UUIDS.CBHI },
+  };
+  const altCbhiPrice = {
+    uuid: 'test-price-cbhi-002',
+    name: 'CBHI Specialist Tariff',
+    price: 80,
     paymentMode: { uuid: PAYMENT_MODE_UUIDS.CBHI },
   };
   const cashPrice = {
@@ -71,7 +80,11 @@ describe('useBillingFormSubmission', () => {
   };
 
   const createParams = () => ({
-    activeVisit: { uuid: 'test-visit-001', attributes: [] },
+    activeVisit: {
+      uuid: 'test-visit-001',
+      startDatetime: '2026-07-01T08:00:00.000+0300',
+      attributes: [],
+    },
     billingVisitAttributeTypes: {
       paymentMethod: 'test-pm-attr',
       cbhi: { cbhiId: 'test-cbhi-id-attr' },
@@ -86,6 +99,8 @@ describe('useBillingFormSubmission', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
+    mockedFindExistingBill.mockResolvedValue(null);
     mockedUseConfig.mockReturnValue({
       cardValidity: { lastConsultationDateAttributeTypeUuid: 'test-consult-date-attr' },
     });
@@ -162,41 +177,115 @@ describe('useBillingFormSubmission', () => {
     );
   });
 
-  it('distinguishes partial success when visit update fails after bill POST and retries without duplicating the bill', async () => {
-    mockedCreateCashierBill.mockResolvedValue({ status: 201 });
+  it('preserves pending bill across workspace reopen and completes without duplicating the bill', async () => {
+    mockedCreateCashierBill.mockResolvedValue({ status: 201, data: { uuid: 'test-bill-001' } });
     mockedUpdateVisit
       .mockRejectedValueOnce({ responseBody: { error: { message: 'Visit lock timeout' } } })
       .mockResolvedValueOnce({ status: 200 });
-    const params = createParams();
 
+    const firstParams = createParams();
+    const firstRender = renderHook(() => useBillingFormSubmission(firstParams));
+
+    // Attempt 1: bill succeeds, visit update fails
+    await act(async () => {
+      await firstRender.result.current.handleSubmit(baseFormData);
+    });
+
+    expect(mockedCreateCashierBill).toHaveBeenCalledTimes(1);
+    expect(firstRender.result.current.pendingBill).toEqual(
+      expect.objectContaining({
+        visitUuid: 'test-visit-001',
+        billUuid: 'test-bill-001',
+        serviceUuid: 'test-svc-001',
+        priceUuid: 'test-price-cbhi-001',
+      }),
+    );
+    expect(firstParams.closeWorkspaceWithSavedChanges).not.toHaveBeenCalled();
+
+    // Simulate closing and reopening the workspace (new hook mount)
+    firstRender.unmount();
+
+    const reopenParams = createParams();
+    const reopenedRender = renderHook(() => useBillingFormSubmission(reopenParams));
+    expect(reopenedRender.result.current.pendingBill).toEqual(
+      expect.objectContaining({ billUuid: 'test-bill-001', serviceUuid: 'test-svc-001' }),
+    );
+
+    await act(async () => {
+      await reopenedRender.result.current.handleSubmit(baseFormData);
+    });
+
+    // No second bill POST on reopened retry
+    expect(mockedCreateCashierBill).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateVisit).toHaveBeenCalledTimes(2);
+    expect(mockedSaveConsultationDate).toHaveBeenCalledTimes(1);
+    expect(reopenParams.mutateVisit).toHaveBeenCalledTimes(1);
+    expect(reopenParams.closeWorkspaceWithSavedChanges).toHaveBeenCalledTimes(1);
+    expect(reopenedRender.result.current.pendingBill).toBeNull();
+  });
+
+  it('blocks changing the selected service or tariff while a partial billing operation is unresolved', async () => {
+    mockedCreateCashierBill.mockResolvedValue({ status: 201, data: { uuid: 'test-bill-002' } });
+    mockedUpdateVisit.mockRejectedValueOnce({ responseBody: { error: { message: 'Visit update failed' } } });
+
+    const params = createParams();
     const { result } = renderHook(() => useBillingFormSubmission(params));
 
-    // First attempt: bill succeeds, visit update fails
     await act(async () => {
       await result.current.handleSubmit(baseFormData);
+    });
+    expect(mockedCreateCashierBill).toHaveBeenCalledTimes(1);
+
+    // Attempt to submit with a different service/tariff after partial save
+    const changedTariffData: BillingFormData = {
+      ...baseFormData,
+      billableItem: {
+        id: 'test-svc-002',
+        text: 'Specialist Consultation - 80',
+        service: { uuid: 'test-svc-002', servicePrices: [altCbhiPrice] },
+        price: altCbhiPrice,
+      },
+    };
+
+    await act(async () => {
+      await result.current.handleSubmit(changedTariffData);
     });
 
     expect(mockedCreateCashierBill).toHaveBeenCalledTimes(1);
     expect(mockedUpdateVisit).toHaveBeenCalledTimes(1);
-    expect(mockedSaveConsultationDate).not.toHaveBeenCalled();
-    expect(params.closeWorkspaceWithSavedChanges).not.toHaveBeenCalled();
-    expect(mockedShowSnackbar).toHaveBeenCalledWith(
+    expect(mockedShowSnackbar).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        kind: 'error',
-        title: 'Bill Created, Visit Update Failed',
-        subtitle: expect.stringContaining('Visit lock timeout'),
+        kind: 'warning',
+        title: 'Unresolved Billing Operation',
       }),
     );
+  });
 
-    // Retry: bill is NOT duplicated, visit update succeeds, card validity updated, workspace closes
+  it('reuses server-created bill on retry when the initial POST response was lost', async () => {
+    // Attempt 1: no bill exists yet; server creates bill but client loses POST response
+    mockedFindExistingBill.mockResolvedValueOnce(null).mockResolvedValueOnce({ uuid: 'test-bill-lost-response' });
+    mockedCreateCashierBill.mockRejectedValueOnce(new Error('Network connection lost'));
+    mockedUpdateVisit.mockResolvedValueOnce({ status: 200 });
+
+    const params = createParams();
+    const { result } = renderHook(() => useBillingFormSubmission(params));
+
     await act(async () => {
       await result.current.handleSubmit(baseFormData);
     });
 
     expect(mockedCreateCashierBill).toHaveBeenCalledTimes(1);
-    expect(mockedUpdateVisit).toHaveBeenCalledTimes(2);
+    expect(mockedUpdateVisit).not.toHaveBeenCalled();
+
+    // Attempt 2: server lookup detects the bill created on Attempt 1 and skips creating a duplicate
+    await act(async () => {
+      await result.current.handleSubmit(baseFormData);
+    });
+
+    expect(mockedFindExistingBill).toHaveBeenCalledTimes(2);
+    expect(mockedCreateCashierBill).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateVisit).toHaveBeenCalledTimes(1);
     expect(mockedSaveConsultationDate).toHaveBeenCalledTimes(1);
-    expect(params.mutateVisit).toHaveBeenCalledTimes(1);
     expect(params.closeWorkspaceWithSavedChanges).toHaveBeenCalledTimes(1);
   });
 });

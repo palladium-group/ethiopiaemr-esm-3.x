@@ -108,6 +108,97 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
     });
   };
 
+  // Watch form values
+  const billingTypeUuid = watch('billingTypeUuid');
+  const attributes = watch('attributes') || {};
+
+  // Billing type logic hook
+  const { selectedBillingType } = useBillingType(billingTypes, billingTypeUuid);
+
+  // Populate form from visit attributes
+  usePopulateBillingFormFromVisit({
+    activeVisit: activeVisit
+      ? {
+          uuid: activeVisit.uuid,
+          attributes: activeVisit.attributes as Array<{
+            uuid: string;
+            attributeType: { uuid: string };
+            value: string;
+          }>,
+        }
+      : undefined,
+    billingTypes,
+    billingVisitAttributeTypes,
+    setValue,
+    hasValidCard,
+    lastVisitPaymentMethodUuid,
+  });
+
+  // Form submission handler
+  const {
+    handleSubmit: handleFormSubmit,
+    isSubmitting,
+    pendingBill,
+  } = useBillingFormSubmission({
+    activeVisit: activeVisit
+      ? {
+          uuid: activeVisit.uuid,
+          startDatetime: activeVisit.startDatetime,
+          attributes: activeVisit.attributes as Array<{
+            uuid: string;
+            attributeType: { uuid: string };
+            value: string;
+          }>,
+        }
+      : undefined,
+    billingVisitAttributeTypes,
+    billingTypes,
+    mutateVisit,
+    closeWorkspaceWithSavedChanges,
+    t,
+    patientUuid,
+    isEditMode,
+  });
+
+  // Form interaction handlers
+  const { handleBillingTypeChange } = useBillingFormHandlers({
+    billingTypeUuid,
+    visitUuid: activeVisit?.uuid,
+    getValues,
+    setValue,
+  });
+
+  useEffect(() => {
+    promptBeforeClosing(() => isDirty);
+  }, [promptBeforeClosing, isDirty]);
+
+  // Restore locked payment method if reopening an unresolved partial billing operation
+  useEffect(() => {
+    if (pendingBill && billingTypeUuid !== pendingBill.billingTypeUuid) {
+      setValue('billingTypeUuid', pendingBill.billingTypeUuid, { shouldDirty: false });
+    }
+  }, [pendingBill, billingTypeUuid, setValue]);
+
+  // Reset billable item when payment method changes (unless locked by an unresolved bill)
+  useEffect(() => {
+    if (!pendingBill) {
+      setValue('billableItem', null, { shouldDirty: true });
+    }
+  }, [billingTypeUuid, pendingBill, setValue]);
+
+  // Auto-select first cashpoint for the location when creating a bill
+  useEffect(() => {
+    if (sessionLocation?.uuid && cashPoints.length > 0) {
+      const matchingCashPoint = cashPoints.find((cp) => cp.location?.uuid === sessionLocation.uuid);
+      if (matchingCashPoint) {
+        setValue('cashPointUuid', matchingCashPoint.uuid, { shouldDirty: false });
+      } else if (cashPoints.length > 0) {
+        // If no matching cashpoint, select the first one
+        setValue('cashPointUuid', cashPoints[0].uuid, { shouldDirty: false });
+      }
+    }
+  }, [sessionLocation?.uuid, cashPoints, setValue]);
+
   const notifications: Array<{ key: string; kind: 'warning' | 'error'; title: string; subtitle: string }> = [];
   if (!activeVisit?.uuid) {
     notifications.push({
@@ -158,6 +249,17 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
       });
     }
   }
+  if (pendingBill) {
+    notifications.push({
+      key: 'pending-bill',
+      kind: 'warning',
+      title: t('unresolvedBillingLockedTitle', 'Unresolved Billing Operation'),
+      subtitle: t(
+        'unresolvedBillingBanner',
+        'A bill has already been created for this visit, but visit billing details have not finished saving. Payment method and billable service are locked — click Save & Close to retry without creating a duplicate bill.',
+      ),
+    });
+  }
   if (submitCount > 0 && formErrorMessages.length > 0) {
     notifications.push({
       key: 'form-errors',
@@ -166,83 +268,6 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
       subtitle: formErrorMessages.join(' • '),
     });
   }
-
-  // Watch form values
-  const billingTypeUuid = watch('billingTypeUuid');
-  const attributes = watch('attributes') || {};
-
-  // Billing type logic hook
-  const { selectedBillingType } = useBillingType(billingTypes, billingTypeUuid);
-
-  // Populate form from visit attributes
-  usePopulateBillingFormFromVisit({
-    activeVisit: activeVisit
-      ? {
-          uuid: activeVisit.uuid,
-          attributes: activeVisit.attributes as Array<{
-            uuid: string;
-            attributeType: { uuid: string };
-            value: string;
-          }>,
-        }
-      : undefined,
-    billingTypes,
-    billingVisitAttributeTypes,
-    setValue,
-    hasValidCard,
-    lastVisitPaymentMethodUuid,
-  });
-
-  // Form submission handler
-  const { handleSubmit: handleFormSubmit, isSubmitting } = useBillingFormSubmission({
-    activeVisit: activeVisit
-      ? {
-          uuid: activeVisit.uuid,
-          attributes: activeVisit.attributes as Array<{
-            uuid: string;
-            attributeType: { uuid: string };
-            value: string;
-          }>,
-        }
-      : undefined,
-    billingVisitAttributeTypes,
-    billingTypes,
-    mutateVisit,
-    closeWorkspaceWithSavedChanges,
-    t,
-    patientUuid,
-    isEditMode,
-  });
-
-  // Form interaction handlers
-  const { handleBillingTypeChange } = useBillingFormHandlers({
-    billingTypeUuid,
-    visitUuid: activeVisit?.uuid,
-    getValues,
-    setValue,
-  });
-
-  useEffect(() => {
-    promptBeforeClosing(() => isDirty);
-  }, [promptBeforeClosing, isDirty]);
-
-  // Reset billable item when payment method changes
-  useEffect(() => {
-    setValue('billableItem', null, { shouldDirty: true });
-  }, [billingTypeUuid, setValue]);
-
-  // Auto-select first cashpoint for the location when creating a bill
-  useEffect(() => {
-    if (sessionLocation?.uuid && cashPoints.length > 0) {
-      const matchingCashPoint = cashPoints.find((cp) => cp.location?.uuid === sessionLocation.uuid);
-      if (matchingCashPoint) {
-        setValue('cashPointUuid', matchingCashPoint.uuid, { shouldDirty: false });
-      } else if (cashPoints.length > 0) {
-        // If no matching cashpoint, select the first one
-        setValue('cashPointUuid', cashPoints[0].uuid, { shouldDirty: false });
-      }
-    }
-  }, [sessionLocation?.uuid, cashPoints, setValue]);
 
   if (isLoading) {
     return <InlineLoading status="active" iconDescription="Loading" description="Loading billing information..." />;
@@ -296,6 +321,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
             selectedBillingTypeUuid={billingTypeUuid}
             onSelectBillingType={handleBillingTypeChange}
             t={t}
+            disabled={Boolean(pendingBill)}
           />
 
           {/* CBHI */}
@@ -326,6 +352,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
             selectedPaymentModeUuid={billingTypeUuid}
             isEditMode={isEditMode}
             isCardValid={hasValidCard}
+            lockedServiceUuid={pendingBill?.serviceUuid}
           />
         </div>
         <ButtonSet className={styles.buttonSet}>
@@ -338,7 +365,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
           </Button>
           <Button
             disabled={
-              !isDirty ||
+              (!isDirty && !pendingBill) ||
               isSubmitting ||
               (isCbhiPaymentMode(billingTypeUuid, selectedBillingType?.name) &&
                 !hasAttributeValue(attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiId] ?? attributes?.cbhiId)) ||

@@ -15,6 +15,92 @@ import {
   hasAttributeValue,
 } from './billing-constants';
 
+export type PendingBillingOperation = {
+  visitUuid: string;
+  billUuid?: string;
+  billingTypeUuid: string;
+  serviceUuid: string;
+  priceUuid: string;
+};
+
+const PENDING_BILLING_STORAGE_PREFIX = 'ethiopiaemr:pendingBilling:';
+
+export const loadPendingBillingOperation = (visitUuid?: string): PendingBillingOperation | null => {
+  if (!visitUuid || typeof sessionStorage === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = sessionStorage.getItem(`${PENDING_BILLING_STORAGE_PREFIX}${visitUuid}`);
+    return raw ? (JSON.parse(raw) as PendingBillingOperation) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const savePendingBillingOperation = (op: PendingBillingOperation | null, visitUuid?: string) => {
+  const keyUuid = op?.visitUuid ?? visitUuid;
+  if (!keyUuid || typeof sessionStorage === 'undefined') {
+    return;
+  }
+  try {
+    if (op) {
+      sessionStorage.setItem(`${PENDING_BILLING_STORAGE_PREFIX}${keyUuid}`, JSON.stringify(op));
+    } else {
+      sessionStorage.removeItem(`${PENDING_BILLING_STORAGE_PREFIX}${keyUuid}`);
+    }
+  } catch {
+    // Ignore storage unavailability; server-side bill lookup remains authoritative
+  }
+};
+
+const extractBillableServiceUuid = (billableService: unknown): string | null => {
+  if (typeof billableService === 'string') {
+    return billableService.split(':')[0]?.trim() || null;
+  }
+  if (billableService && typeof billableService === 'object' && 'uuid' in billableService) {
+    return String((billableService as { uuid?: unknown }).uuid ?? '').trim() || null;
+  }
+  return null;
+};
+
+/**
+ * Checks the server for an existing non-voided, non-cancelled bill for the patient and service
+ * created during the active visit so retries or lost POST responses never create duplicate bills.
+ */
+export const findExistingVisitConsultationBill = async (
+  patientUuid: string,
+  serviceUuid: string,
+  visitStartDatetime?: string,
+): Promise<{ uuid: string } | null> => {
+  const response = await openmrsFetch(
+    `${restBaseUrl}/cashier/bill?v=custom:(uuid,status,voided,dateCreated,lineItems)&patientUuid=${patientUuid}`,
+  );
+  const bills =
+    (response?.data?.results as Array<{
+      uuid: string;
+      status?: string;
+      voided?: boolean;
+      dateCreated?: string;
+      lineItems?: Array<{ voided?: boolean; billableService?: unknown }>;
+    }>) ?? [];
+
+  const visitStartMs = visitStartDatetime ? dayjs(visitStartDatetime).valueOf() - 60_000 : null;
+
+  return (
+    bills.find((bill) => {
+      if (bill.voided || bill.status === 'CANCELLED') {
+        return false;
+      }
+      if (visitStartMs !== null && bill.dateCreated && dayjs(bill.dateCreated).valueOf() < visitStartMs) {
+        return false;
+      }
+      return (bill.lineItems ?? []).some(
+        (item) => !item.voided && extractBillableServiceUuid(item.billableService) === serviceUuid,
+      );
+    }) ?? null
+  );
+};
+
 /**
  * Creates a cashier bill for the selected billable item
  */

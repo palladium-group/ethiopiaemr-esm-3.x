@@ -15,6 +15,7 @@ export interface PaymentModeSelectorProps {
   selectedBillingTypeUuid?: string;
   onSelectBillingType: (uuid: string) => void;
   t: TFunction;
+  disabled?: boolean;
 }
 
 export const PaymentModeSelector: React.FC<PaymentModeSelectorProps> = ({
@@ -22,6 +23,7 @@ export const PaymentModeSelector: React.FC<PaymentModeSelectorProps> = ({
   selectedBillingTypeUuid,
   onSelectBillingType,
   t,
+  disabled = false,
 }) => {
   const { directPaymentModes, creditPaymentModes } = useMemo(() => {
     const direct: PaymentModeItem[] = [];
@@ -61,6 +63,7 @@ export const PaymentModeSelector: React.FC<PaymentModeSelectorProps> = ({
                 role="radio"
                 aria-checked={isSelected}
                 className={`${styles.paymentModeCard} ${isSelected ? styles.paymentModeCardSelected : ''}`}
+                disabled={disabled}
                 onClick={() => onSelectBillingType(mode.uuid)}>
                 <span className={styles.radioIndicator} aria-hidden="true">
                   {isSelected && <span className={styles.radioInnerDot} />}

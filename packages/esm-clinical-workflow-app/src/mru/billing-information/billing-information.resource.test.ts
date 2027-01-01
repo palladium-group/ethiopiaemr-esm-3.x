@@ -1,7 +1,9 @@
+import { openmrsFetch } from '@openmrs/esm-framework';
 import {
   collectFormErrorMessages,
   createBillingFormSchema,
   createBillingInformationVisitAttribute,
+  findExistingVisitConsultationBill,
   type BillingVisitAttributeTypesMap,
   type BillingFormData,
 } from './billing-information.resource';
@@ -12,6 +14,13 @@ import {
   CBHI_ATTRIBUTE_UUIDS,
   PAYMENT_MODE_UUIDS,
 } from './billing-constants';
+
+jest.mock('@openmrs/esm-framework', () => ({
+  openmrsFetch: jest.fn(),
+  restBaseUrl: '/ws/rest/v1',
+}));
+
+const mockedOpenmrsFetch = openmrsFetch as jest.Mock;
 
 describe('createBillingInformationVisitAttribute', () => {
   const visitAttributeTypesMap: BillingVisitAttributeTypesMap = {
@@ -306,5 +315,41 @@ describe('collectFormErrorMessages', () => {
       'CBHI ID is required',
       'CBHI Expiry Date is required',
     ]);
+  });
+});
+
+describe('findExistingVisitConsultationBill', () => {
+  beforeEach(() => {
+    mockedOpenmrsFetch.mockReset();
+  });
+
+  it('matches an active-visit bill for the service and ignores voided, cancelled, or older bills', async () => {
+    const mkBill = (uuid: string, overrides: Record<string, unknown> = {}) => ({
+      uuid,
+      status: 'PENDING',
+      voided: false,
+      dateCreated: '2026-07-01T09:10:00.000+0300',
+      lineItems: [{ voided: false, billableService: 'test-svc-001:Consultation' }],
+      ...overrides,
+    });
+
+    mockedOpenmrsFetch.mockResolvedValueOnce({
+      data: {
+        results: [
+          mkBill('old-bill', { dateCreated: '2026-06-30T10:00:00.000+0300' }),
+          mkBill('voided-bill', { voided: true }),
+          mkBill('cancelled-bill', { status: 'CANCELLED' }),
+          mkBill('matching-bill'),
+        ],
+      },
+    });
+
+    const bill = await findExistingVisitConsultationBill(
+      'test-patient-001',
+      'test-svc-001',
+      '2026-07-01T08:00:00.000+0300',
+    );
+
+    expect(bill?.uuid).toBe('matching-bill');
   });
 });
