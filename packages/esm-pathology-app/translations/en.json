@@ -1,6 +1,7 @@
 {
   "cannotOpenPathologyForm": "Cannot open the pathology order form",
   "cytologyResultsTitle": "Cytology Results",
+  "hematopathologyResultsTitle": "Hematopathology Results",
   "newPathologyOrder": "New order",
   "noObservationsFound": "No observations found",
   "noPathologyRequestFormsConfigured": "No pathology request forms have been configured.",
@@ -8,6 +9,7 @@
   "pathology": "Pathology",
   "Pathology": "Pathology",
   "pathologyFormNotConfigured": "No pathology order form has been configured.",
+  "pathologyOrderNeedsVisit": "Start or choose an open visit before ordering.",
   "pathologyOrderNotPermitted": "You do not have permission to place a pathology order.",
   "pathologyOrders": "Pathology orders",
   "pathologyOrdersTitle": "Pathology Orders",
@@ -16,6 +18,5 @@
   "refreshing": "Refreshing...",
   "results": "Results",
   "serviceArea": "Service area",
-  "unknownForm": "Unknown form",
-  "hematopathologyResultsTitle": "Hematopathology Results"
+  "unknownForm": "Unknown form"
 }
