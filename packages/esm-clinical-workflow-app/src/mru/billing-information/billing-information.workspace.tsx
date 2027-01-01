@@ -153,7 +153,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
         title: t('missingProvider', 'No Provider / Cashier Profile'),
         subtitle: t(
           'missingProviderWarning',
-          'Your user account is not linked to a provider profile. Visit billing info can be saved, but a cashier bill cannot be created.',
+          'Your user account is not linked to a provider profile. A cashier bill cannot be created until a provider profile is linked.',
         ),
       });
     }
@@ -339,7 +339,7 @@ const BillingInformationWorkspace: React.FC<BillingInformationWorkspaceProps> = 
           <Button
             disabled={
               !isDirty ||
-              (isEditMode ? isSubmitting : false) ||
+              isSubmitting ||
               (isCbhiPaymentMode(billingTypeUuid, selectedBillingType?.name) &&
                 !hasAttributeValue(attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiId] ?? attributes?.cbhiId)) ||
               (isShiPaymentMode(billingTypeUuid, selectedBillingType?.name) &&

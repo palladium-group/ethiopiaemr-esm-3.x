@@ -144,8 +144,11 @@ export function getErrorMessage(error: unknown) {
   if (!error || typeof error !== 'object') {
     return undefined;
   }
-  const withBody = error as { message?: string; responseBody?: { error?: { message?: string } } };
-  return withBody.responseBody?.error?.message || withBody.message;
+  const withBody = error as {
+    message?: string;
+    responseBody?: { error?: { message?: string }; message?: string };
+  };
+  return withBody.responseBody?.error?.message || withBody.responseBody?.message || withBody.message;
 }
 
 export function isDuplicateQueueEntryError(error: unknown) {

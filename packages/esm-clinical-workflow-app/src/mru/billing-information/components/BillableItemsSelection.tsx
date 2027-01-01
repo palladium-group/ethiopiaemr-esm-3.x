@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Controller, Control, FieldErrors } from 'react-hook-form';
 import { ComboBox, FormGroup } from '@carbon/react';
 import type { TFunction } from 'i18next';
-import type { BillingFormData } from '../billing-information.resource';
+import { findMatchingServicePrice, type BillingFormData } from '../billing-information.resource';
 import { useBillableServices, type BillableService } from '../hooks/useBillableServices';
 import styles from '../billing-information.scss';
 
@@ -25,32 +25,22 @@ export const BillableItemsSelection: React.FC<BillableItemsSelectionProps> = ({
 }) => {
   const { billableServices, isLoading } = useBillableServices();
 
-  // Show all enabled billable services regardless of payment mode
+  // Only show enabled clinical consultation services with a configured price for the selected payment mode
   const filteredBillableServices = useMemo(() => {
-    return billableServices
-      .filter((service) => {
-        // Only show enabled services
-        if (service.serviceStatus !== 'ENABLED') {
-          return false;
-        }
+    if (!selectedPaymentModeUuid) {
+      return [];
+    }
 
-        // Only show clinical consultation services
-        return service.serviceType?.display?.toLowerCase() === 'clinical consultation';
-      })
-      .map((service) => {
-        // Find the price for the selected payment mode if available, otherwise use first price
-        const priceForPaymentMode = selectedPaymentModeUuid
-          ? service.servicePrices.find((price) => price.paymentMode.uuid === selectedPaymentModeUuid) ||
-            service.servicePrices[0]
-          : service.servicePrices[0];
-
-        return {
-          id: service.uuid,
-          text: `${service.name}${priceForPaymentMode ? ` - ${priceForPaymentMode.price}` : ''}`,
-          service: service,
-          price: priceForPaymentMode,
-        };
-      });
+    return billableServices.flatMap((service) => {
+      if (
+        service.serviceStatus !== 'ENABLED' ||
+        service.serviceType?.display?.toLowerCase() !== 'clinical consultation'
+      ) {
+        return [];
+      }
+      const price = findMatchingServicePrice(service, selectedPaymentModeUuid);
+      return price ? [{ id: service.uuid, text: `${service.name} - ${price.price}`, service, price }] : [];
+    });
   }, [billableServices, selectedPaymentModeUuid]);
 
   const fieldError = errors.billableItem;
@@ -90,14 +80,19 @@ export const BillableItemsSelection: React.FC<BillableItemsSelectionProps> = ({
               }}
               selectedItem={selectedItemWithUpdatedPrice}
               placeholder={t('selectBillableServicePlaceholder', 'Select a billable service')}
-              disabled={isEditMode || isLoading || isCardValid}
+              disabled={isEditMode || isLoading || isCardValid || !selectedPaymentModeUuid}
               invalid={!!fieldError}
               invalidText={errorMessage}
               helperText={
                 isCardValid
                   ? t('cardValidConsultationExempt', 'Card is valid. Consultation fee is not required.')
+                  : !selectedPaymentModeUuid
+                  ? t('selectPaymentMethodFirst', 'Select a payment method first to see configured service prices.')
                   : filteredBillableServices.length === 0
-                  ? t('noBillableItemsAvailable', 'No billable items available')
+                  ? t(
+                      'noBillableItemsForPaymentMode',
+                      'No consultation services have a configured price for the selected payment method.',
+                    )
                   : undefined
               }
             />

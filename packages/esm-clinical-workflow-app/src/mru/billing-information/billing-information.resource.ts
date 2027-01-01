@@ -56,6 +56,27 @@ export const createCashierBill = async (
   });
 };
 
+export type ServicePriceLike = {
+  uuid: string;
+  name?: string;
+  price: number;
+  paymentMode?: { uuid?: string };
+};
+
+export const findMatchingServicePrice = <T extends ServicePriceLike>(
+  service: { servicePrices?: T[] } | undefined,
+  paymentModeUuid?: string,
+  selectedPrice?: T,
+): T | undefined => {
+  if (!paymentModeUuid) {
+    return undefined;
+  }
+  return (
+    service?.servicePrices?.find((price) => price.paymentMode?.uuid === paymentModeUuid) ??
+    (selectedPrice?.paymentMode?.uuid === paymentModeUuid ? selectedPrice : undefined)
+  );
+};
+
 export const createBillingFormSchema = (
   t: TFunction,
   billingTypes?: Array<{ uuid: string; name?: string; attributeTypes?: Array<{ uuid: string; required?: boolean }> }>,
@@ -67,6 +88,8 @@ export const createBillingFormSchema = (
     .object({
       billingTypeUuid: z.string().optional(),
       attributes: z.record(z.string(), z.any()).optional(),
+      cbhiEligibilityStatus: z.string().nullable().optional(),
+      cbhiMemberSuspended: z.boolean().nullable().optional(),
       billableItem: z
         .object({
           id: z.string(),
@@ -153,6 +176,37 @@ export const createBillingFormSchema = (
                 path: ['attributes', CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate],
               });
             }
+          } else {
+            const hasExplicitEligibilityState =
+              data.cbhiEligibilityStatus !== undefined || data.cbhiMemberSuspended !== undefined;
+            if (!isEditMode || hasExplicitEligibilityState) {
+              const normalizedStatus = data.cbhiEligibilityStatus?.trim().toUpperCase();
+              if (data.cbhiMemberSuspended === true) {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: t(
+                    'cbhiMemberSuspendedError',
+                    'Selected CBHI member is suspended and cannot be billed under CBHI',
+                  ),
+                  path: ['cbhiEligibilityStatus'],
+                });
+              } else if (normalizedStatus !== 'ACTIVE') {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: normalizedStatus
+                    ? t(
+                        'cbhiMemberInactiveError',
+                        'Selected CBHI member is not active (status: {{status}}) and cannot be billed under CBHI',
+                        { status: data.cbhiEligibilityStatus?.trim() },
+                      )
+                    : t(
+                        'cbhiMemberUnverifiedError',
+                        'Selected CBHI member eligibility could not be verified (ACTIVE status is required)',
+                      ),
+                  path: ['cbhiEligibilityStatus'],
+                });
+              }
+            }
           }
         } else if (isShiPaymentMode(data.billingTypeUuid, selectedBillingType?.name)) {
           const shiId = data.attributes?.[SHI_ATTRIBUTE_UUIDS.shiId] ?? data.attributes?.shiId;
@@ -182,6 +236,20 @@ export const createBillingFormSchema = (
               path: ['attributes', CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompany],
             });
           }
+        }
+      }
+
+      // Validate billable item has a tariff matching the selected payment mode
+      if (data.billableItem && data.billingTypeUuid) {
+        if (!findMatchingServicePrice(data.billableItem.service, data.billingTypeUuid, data.billableItem.price)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: t(
+              'billableServiceTariffMismatch',
+              'No configured price exists for the selected service under this payment method.',
+            ),
+            path: ['billableItem'],
+          });
         }
       }
 

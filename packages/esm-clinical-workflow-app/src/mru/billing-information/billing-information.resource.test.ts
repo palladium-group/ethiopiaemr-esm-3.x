@@ -171,30 +171,68 @@ describe('createBillingInformationVisitAttribute', () => {
 
 describe('createBillingFormSchema', () => {
   const t = ((key: string, defaultValue?: string) => defaultValue || key) as any;
-  const billingTypes = [{ uuid: PAYMENT_MODE_UUIDS.CBHI, name: 'CBHI' }];
-  const sampleBillableItem = {
-    id: 'svc-1',
-    text: 'Consultation',
-    service: { uuid: 'svc-1' },
-    price: { uuid: 'price-1', price: 100 },
+  const billingTypes = [
+    { uuid: PAYMENT_MODE_UUIDS.CBHI, name: 'CBHI' },
+    { uuid: PAYMENT_MODE_UUIDS.CASH, name: 'Cash' },
+  ];
+  const cbhiPrice = {
+    uuid: 'test-price-cbhi-001',
+    name: 'CBHI Tariff',
+    price: 50,
+    paymentMode: { uuid: PAYMENT_MODE_UUIDS.CBHI },
+  };
+  const cashPrice = {
+    uuid: 'test-price-cash-001',
+    name: 'Cash Tariff',
+    price: 100,
+    paymentMode: { uuid: PAYMENT_MODE_UUIDS.CASH },
+  };
+  const sampleCbhiBillableItem = {
+    id: 'test-svc-001',
+    text: 'Test Consultation - 50',
+    service: { uuid: 'test-svc-001', servicePrices: [cbhiPrice] },
+    price: cbhiPrice,
+  };
+  const baseCbhiAttributes = {
+    [CBHI_ATTRIBUTE_UUIDS.id]: 'test-member-uuid-0001',
+    [CBHI_ATTRIBUTE_UUIDS.fullName]: 'Test Member One',
+    [CBHI_ATTRIBUTE_UUIDS.accountNo]: 'TEST-ACC-0001',
+    [CBHI_ATTRIBUTE_UUIDS.cbhiId]: 'TEST-CBHI-0001',
+    [CBHI_ATTRIBUTE_UUIDS.insuredId]: 'test-member-uuid-0001',
   };
 
-  it('allows CBHI submission without expiry date when manual entry is disabled', () => {
+  it('allows CBHI submission without expiry date when manual entry is disabled and member is ACTIVE', () => {
     const schema = createBillingFormSchema(t, billingTypes, false, false, false);
     const result = schema.safeParse({
       billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
-      attributes: {
-        [CBHI_ATTRIBUTE_UUIDS.id]: 'fe3b44db-ffff-40fb-a690-bdfc61c13b10',
-        [CBHI_ATTRIBUTE_UUIDS.fullName]: 'murtesa shetala GFN',
-        [CBHI_ATTRIBUTE_UUIDS.accountNo]: '1017723960',
-        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: '07/13/04/01238-DUP2/04',
-        [CBHI_ATTRIBUTE_UUIDS.insuredId]: 'fe3b44db-ffff-40fb-a690-bdfc61c13b10',
-      },
-      billableItem: sampleBillableItem,
-      cashPointUuid: 'cp-1',
+      attributes: baseCbhiAttributes,
+      cbhiEligibilityStatus: 'ACTIVE',
+      cbhiMemberSuspended: false,
+      billableItem: sampleCbhiBillableItem,
+      cashPointUuid: 'test-cp-001',
     });
 
     expect(result.success).toBe(true);
+  });
+
+  it('rejects inactive, suspended, and unknown-status CBHI members when manual entry is disabled', () => {
+    const schema = createBillingFormSchema(t, billingTypes, false, false, false);
+    const cases = [
+      { cbhiEligibilityStatus: 'INACTIVE', cbhiMemberSuspended: false },
+      { cbhiEligibilityStatus: 'ACTIVE', cbhiMemberSuspended: true },
+      { cbhiEligibilityStatus: null },
+    ];
+
+    cases.forEach((overrides) => {
+      const result = schema.safeParse({
+        billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
+        attributes: baseCbhiAttributes,
+        billableItem: sampleCbhiBillableItem,
+        cashPointUuid: 'test-cp-001',
+        ...overrides,
+      });
+      expect(result.success).toBe(false);
+    });
   });
 
   it('requires expiry date for CBHI when manual entry is enabled', () => {
@@ -203,23 +241,44 @@ describe('createBillingFormSchema', () => {
     const missingExpiry = schema.safeParse({
       billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
       attributes: {
-        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: '07/13/04/01238-DUP2/04',
+        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: 'TEST-CBHI-0001',
       },
-      billableItem: sampleBillableItem,
-      cashPointUuid: 'cp-1',
+      billableItem: sampleCbhiBillableItem,
+      cashPointUuid: 'test-cp-001',
     });
     expect(missingExpiry.success).toBe(false);
 
     const withExpiry = schema.safeParse({
       billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
       attributes: {
-        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: '07/13/04/01238-DUP2/04',
+        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: 'TEST-CBHI-0001',
         [CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate]: '2026-12-31',
       },
-      billableItem: sampleBillableItem,
-      cashPointUuid: 'cp-1',
+      billableItem: sampleCbhiBillableItem,
+      cashPointUuid: 'test-cp-001',
     });
     expect(withExpiry.success).toBe(true);
+  });
+
+  it('rejects a billable item whose configured tariff does not match the selected payment mode', () => {
+    const schema = createBillingFormSchema(t, billingTypes, false, false, false);
+    const cashOnlyBillableItem = {
+      id: 'test-svc-002',
+      text: 'Test Consultation - 100',
+      service: { uuid: 'test-svc-002', servicePrices: [cashPrice] },
+      price: cashPrice,
+    };
+
+    const result = schema.safeParse({
+      billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
+      attributes: baseCbhiAttributes,
+      cbhiEligibilityStatus: 'ACTIVE',
+      cbhiMemberSuspended: false,
+      billableItem: cashOnlyBillableItem,
+      cashPointUuid: 'test-cp-001',
+    });
+
+    expect(result.success).toBe(false);
   });
 });
 

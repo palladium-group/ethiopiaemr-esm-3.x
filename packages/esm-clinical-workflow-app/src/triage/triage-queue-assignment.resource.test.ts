@@ -291,6 +291,16 @@ describe('getErrorMessage', () => {
       }),
     ).toBe('Visit does not belong to patient');
     expect(getErrorMessage({ message: 'Network error' })).toBe('Network error');
+    expect(
+      getErrorMessage({
+        message: 'Service Unavailable',
+        responseBody: {
+          success: false,
+          serviceUnavailable: true,
+          message: 'CBHI eligibility service unavailable',
+        },
+      }),
+    ).toBe('CBHI eligibility service unavailable');
   });
 });
 

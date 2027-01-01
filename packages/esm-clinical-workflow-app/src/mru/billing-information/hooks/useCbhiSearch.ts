@@ -11,11 +11,15 @@ export type CbhiEligibilityMember = {
   gender?: string | null;
   age?: number | null;
   status?: string | null;
+  suspended?: boolean | null;
   relationshipType?: string | null;
   firstName?: string | null;
   fathersName?: string | null;
   grandFathersName?: string | null;
 };
+
+export const isCbhiMemberEligible = (member: Pick<CbhiEligibilityMember, 'status' | 'suspended'>): boolean =>
+  member.status?.trim().toUpperCase() === 'ACTIVE' && member.suspended !== true;
 
 export type CbhiEligibilityPage = {
   content: CbhiEligibilityMember[];
@@ -36,7 +40,7 @@ export type CbhiEligibilityApiResponse = {
 
 export type CbhiPersistFields = Pick<
   CbhiEligibilityMember,
-  'id' | 'fullName' | 'accountNo' | 'membershipType' | 'cbhiId' | 'insuredId'
+  'id' | 'fullName' | 'accountNo' | 'membershipType' | 'cbhiId' | 'insuredId' | 'status' | 'suspended'
 >;
 
 export type UseCbhiSearchResult = {
@@ -60,10 +64,16 @@ export const useCbhiSearch = (searchTerm: string): UseCbhiSearchResult => {
     : null;
 
   const { data, error, isLoading } = useSWR<{ data: CbhiEligibilityApiResponse }>(url, openmrsFetch);
+  const apiBody = data?.data;
+  const responseError =
+    error ||
+    (apiBody && (apiBody.success === false || apiBody.serviceUnavailable)
+      ? new Error(apiBody.message || 'CBHI eligibility service is unavailable')
+      : undefined);
 
   return {
-    results: data?.data?.data?.content ?? [],
+    results: apiBody?.data?.content ?? [],
     isLoading: Boolean(shouldSearch && isLoading),
-    error,
+    error: responseError,
   };
 };

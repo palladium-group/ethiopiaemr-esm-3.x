@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { showSnackbar, useConfig, useSession } from '@openmrs/esm-framework';
 import type { TFunction } from 'i18next';
 import {
@@ -6,6 +6,7 @@ import {
   createBillingInformationVisitAttribute,
   updateVisitWithBillingInformation,
   createCashierBill,
+  findMatchingServicePrice,
   saveLastConsultationDate,
 } from '../billing-information.resource';
 import { getErrorMessage } from '../../../triage/triage-queue-assignment.resource';
@@ -50,6 +51,11 @@ export const useBillingFormSubmission = ({
   const { cardValidity } = useConfig<ClinicalWorkflowConfig>();
   const cashierUuid = currentProvider?.uuid;
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const createdBillKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    createdBillKeyRef.current = null;
+  }, [activeVisit?.uuid]);
 
   const handleSubmit = useCallback(
     async (data: BillingFormData) => {
@@ -68,32 +74,41 @@ export const useBillingFormSubmission = ({
       }
 
       setIsSubmitting(true);
-      try {
-        // Create cashier bill if billable item is selected
-        // Use fallback price from service if price is not set
-        const billableItemPrice =
-          data.billableItem?.price ||
-          (data.billableItem?.service?.servicePrices && data.billableItem.service.servicePrices[0]);
+      const requiresBill =
+        !isEditMode && Boolean(data.billableItem?.id && data.billableItem?.text && data.billableItem?.service);
 
-        if (data.billableItem && data.billableItem.id && data.billableItem.text && data.billableItem.service) {
+      try {
+        if (requiresBill && data.billableItem) {
+          const billableItemPrice = findMatchingServicePrice(
+            data.billableItem.service,
+            data.billingTypeUuid,
+            data.billableItem.price,
+          );
+
           if (!billableItemPrice) {
             warn(
               t('billNotCreated', 'Bill Not Created'),
               t(
-                'billableServiceMissingPrice',
-                'The selected billable service has no configured price, so a bill could not be created.',
+                'billableServiceTariffMismatch',
+                'No configured price exists for the selected service under this payment method.',
               ),
             );
-          } else if (!cashierUuid) {
+            return;
+          }
+
+          if (!cashierUuid) {
             warn(
               t('billNotCreated', 'Bill Not Created'),
               t(
                 'cashierRequiredForBill',
-                'Your user account is not linked to a provider/cashier profile, so a bill could not be created. Visit billing details will still be saved.',
+                'Your user account is not linked to a provider/cashier profile, so a bill could not be created. Billing was not saved.',
               ),
             );
-            // Continue with visit attribute update even if bill creation fails
-          } else {
+            return;
+          }
+
+          const billKey = `${activeVisit.uuid}:${data.billableItem.service.uuid}:${billableItemPrice.uuid}`;
+          if (createdBillKeyRef.current !== billKey) {
             try {
               await createCashierBill(
                 {
@@ -106,38 +121,23 @@ export const useBillingFormSubmission = ({
                 data.cashPointUuid,
                 cashierUuid,
               );
-              showSnackbar({
-                title: t('billCreated', 'Bill Created'),
-                subtitle: t('billCreatedSuccess', 'Bill has been created successfully'),
-                kind: 'success',
-                isLowContrast: true,
-                timeoutInMs: 5000,
-              });
+              createdBillKeyRef.current = billKey;
             } catch (billError) {
               showSnackbar({
                 title: t('errorCreatingBillTitle', 'Error Creating Bill'),
-                subtitle: t('errorCreatingBill', 'Error creating bill: {{error}}', {
-                  error: getErrorMessage(billError) || t('unknownError', 'Unknown error'),
-                }),
+                subtitle: t(
+                  'errorCreatingBillRetry',
+                  'Error creating bill: {{error}}. Visit billing information was not saved so you can retry safely.',
+                  {
+                    error: getErrorMessage(billError) || t('unknownError', 'Unknown error'),
+                  },
+                ),
                 kind: 'error',
                 isLowContrast: true,
-                timeoutInMs: 6000,
+                timeoutInMs: 7000,
               });
-              // Continue with visit attribute update even if bill creation fails
+              return;
             }
-          }
-        }
-
-        // Only record consultation date in MRU if the patient has a non-cash payment method (CBHI, Credit, Waiver, Free, Exempt).
-        // Cash/Paying patients must pay at the cashier before their consultation date is updated.
-        const selectedMode = billingTypes?.find((type) => type.uuid === data.billingTypeUuid);
-        const isNonCash = Boolean(selectedMode?.name && !/cash|paying/i.test(selectedMode.name));
-
-        if (isNonCash && cardValidity?.lastConsultationDateAttributeTypeUuid && data.billableItem) {
-          try {
-            await saveLastConsultationDate(patientUuid, cardValidity.lastConsultationDateAttributeTypeUuid);
-          } catch (cardErr) {
-            console.error('Failed to update last consultation date attribute', cardErr);
           }
         }
 
@@ -145,13 +145,34 @@ export const useBillingFormSubmission = ({
         const visitAttributePayload = createBillingInformationVisitAttribute(data, billingVisitAttributeTypes);
         const response = await updateVisitWithBillingInformation(
           visitAttributePayload,
-          activeVisit?.uuid,
-          activeVisit?.attributes as VisitAttribute[] | undefined,
+          activeVisit.uuid,
+          activeVisit.attributes as VisitAttribute[] | undefined,
         );
+
         if (response.status === 200) {
+          const hadBill = Boolean(requiresBill && createdBillKeyRef.current);
+          createdBillKeyRef.current = null;
+
+          // Only record consultation date in MRU after billing succeeds for non-cash payment methods.
+          // Cash/Paying patients must pay at the cashier before their consultation date is updated.
+          const selectedMode = billingTypes?.find((type) => type.uuid === data.billingTypeUuid);
+          const isNonCash = Boolean(selectedMode?.name && !/cash|paying/i.test(selectedMode.name));
+
+          if (isNonCash && cardValidity?.lastConsultationDateAttributeTypeUuid && data.billableItem) {
+            try {
+              await saveLastConsultationDate(patientUuid, cardValidity.lastConsultationDateAttributeTypeUuid);
+            } catch (cardErr) {
+              console.error('Failed to update last consultation date attribute', cardErr);
+            }
+          }
+
           showSnackbar({
-            title: t('updateVisitWithBillingInfo', 'Update Visit With Billing Information'),
-            subtitle: t('updateVisitWithBillingInfoSuccess', 'Update Visit With Billing Information Success'),
+            title: hadBill
+              ? t('billCreated', 'Bill Created')
+              : t('updateVisitWithBillingInfo', 'Update Visit With Billing Information'),
+            subtitle: hadBill
+              ? t('billAndVisitSavedSuccess', 'Bill created and visit billing information saved successfully')
+              : t('updateVisitWithBillingInfoSuccess', 'Update Visit With Billing Information Success'),
             kind: 'success',
             isLowContrast: true,
             timeoutInMs: 5000,
@@ -160,14 +181,24 @@ export const useBillingFormSubmission = ({
           closeWorkspaceWithSavedChanges();
         }
       } catch (error) {
+        const errorMessage = getErrorMessage(error) || t('unknownError', 'Unknown error');
+        const hasPendingBill = Boolean(requiresBill && createdBillKeyRef.current);
         showSnackbar({
-          title: t('error', 'Error'),
-          subtitle: t('errorUpdatingBillingInformation', 'Error updating billing information: {{error}}', {
-            error: getErrorMessage(error) || t('unknownError', 'Unknown error'),
-          }),
+          title: hasPendingBill
+            ? t('partialBillingSaveErrorTitle', 'Bill Created, Visit Update Failed')
+            : t('error', 'Error'),
+          subtitle: hasPendingBill
+            ? t(
+                'partialBillingSaveError',
+                'The bill was created, but saving billing information to the visit failed: {{error}}. Click Save & Close to retry without creating a duplicate bill.',
+                { error: errorMessage },
+              )
+            : t('errorUpdatingBillingInformation', 'Error updating billing information: {{error}}', {
+                error: errorMessage,
+              }),
           kind: 'error',
           isLowContrast: true,
-          timeoutInMs: 6000,
+          timeoutInMs: 7000,
         });
       } finally {
         setIsSubmitting(false);
