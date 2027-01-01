@@ -1,4 +1,6 @@
 import {
+  collectFormErrorMessages,
+  createBillingFormSchema,
   createBillingInformationVisitAttribute,
   type BillingVisitAttributeTypesMap,
   type BillingFormData,
@@ -8,6 +10,7 @@ import {
   SHI_ATTRIBUTE_UUIDS,
   CREDIT_COMPANY_ATTRIBUTE_UUIDS,
   CBHI_ATTRIBUTE_UUIDS,
+  PAYMENT_MODE_UUIDS,
 } from './billing-constants';
 
 describe('createBillingInformationVisitAttribute', () => {
@@ -163,5 +166,86 @@ describe('createBillingInformationVisitAttribute', () => {
       attributeType: CREDIT_COMPANY_ATTRIBUTE_UUIDS.creditCompanyWoreda,
       value: 'Dabat',
     });
+  });
+});
+
+describe('createBillingFormSchema', () => {
+  const t = ((key: string, defaultValue?: string) => defaultValue || key) as any;
+  const billingTypes = [{ uuid: PAYMENT_MODE_UUIDS.CBHI, name: 'CBHI' }];
+  const sampleBillableItem = {
+    id: 'svc-1',
+    text: 'Consultation',
+    service: { uuid: 'svc-1' },
+    price: { uuid: 'price-1', price: 100 },
+  };
+
+  it('allows CBHI submission without expiry date when manual entry is disabled', () => {
+    const schema = createBillingFormSchema(t, billingTypes, false, false, false);
+    const result = schema.safeParse({
+      billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
+      attributes: {
+        [CBHI_ATTRIBUTE_UUIDS.id]: 'fe3b44db-ffff-40fb-a690-bdfc61c13b10',
+        [CBHI_ATTRIBUTE_UUIDS.fullName]: 'murtesa shetala GFN',
+        [CBHI_ATTRIBUTE_UUIDS.accountNo]: '1017723960',
+        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: '07/13/04/01238-DUP2/04',
+        [CBHI_ATTRIBUTE_UUIDS.insuredId]: 'fe3b44db-ffff-40fb-a690-bdfc61c13b10',
+      },
+      billableItem: sampleBillableItem,
+      cashPointUuid: 'cp-1',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('requires expiry date for CBHI when manual entry is enabled', () => {
+    const schema = createBillingFormSchema(t, billingTypes, false, false, true);
+
+    const missingExpiry = schema.safeParse({
+      billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
+      attributes: {
+        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: '07/13/04/01238-DUP2/04',
+      },
+      billableItem: sampleBillableItem,
+      cashPointUuid: 'cp-1',
+    });
+    expect(missingExpiry.success).toBe(false);
+
+    const withExpiry = schema.safeParse({
+      billingTypeUuid: PAYMENT_MODE_UUIDS.CBHI,
+      attributes: {
+        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: '07/13/04/01238-DUP2/04',
+        [CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate]: '2026-12-31',
+      },
+      billableItem: sampleBillableItem,
+      cashPointUuid: 'cp-1',
+    });
+    expect(withExpiry.success).toBe(true);
+  });
+});
+
+describe('collectFormErrorMessages', () => {
+  it('extracts deduplicated messages from top-level and nested attribute errors', () => {
+    const messages = collectFormErrorMessages({
+      cashPointUuid: {
+        type: 'custom',
+        message: 'No active cash point is available. Please configure a cash point before creating a bill.',
+      },
+      attributes: {
+        [CBHI_ATTRIBUTE_UUIDS.cbhiId]: {
+          type: 'custom',
+          message: 'CBHI ID is required',
+        },
+        [CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate]: {
+          type: 'custom',
+          message: 'CBHI Expiry Date is required',
+        },
+      },
+    });
+
+    expect(messages).toEqual([
+      'No active cash point is available. Please configure a cash point before creating a bill.',
+      'CBHI ID is required',
+      'CBHI Expiry Date is required',
+    ]);
   });
 });

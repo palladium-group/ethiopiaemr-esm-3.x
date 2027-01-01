@@ -8,6 +8,7 @@ import {
   createCashierBill,
   saveLastConsultationDate,
 } from '../billing-information.resource';
+import { getErrorMessage } from '../../../triage/triage-queue-assignment.resource';
 import type { ClinicalWorkflowConfig } from '../../../config-schema';
 
 type VisitAttribute = {
@@ -52,6 +53,20 @@ export const useBillingFormSubmission = ({
 
   const handleSubmit = useCallback(
     async (data: BillingFormData) => {
+      const warn = (title: string, subtitle: string) =>
+        showSnackbar({ title, subtitle, kind: 'warning', isLowContrast: true, timeoutInMs: 6000 });
+
+      if (!activeVisit?.uuid) {
+        warn(
+          t('cannotSaveBillingInfo', 'Cannot save billing information'),
+          t(
+            'noActiveVisitWarning',
+            'This patient does not have an active visit. Start a visit before saving billing information.',
+          ),
+        );
+        return;
+      }
+
       setIsSubmitting(true);
       try {
         // Create cashier bill if billable item is selected
@@ -60,22 +75,23 @@ export const useBillingFormSubmission = ({
           data.billableItem?.price ||
           (data.billableItem?.service?.servicePrices && data.billableItem.service.servicePrices[0]);
 
-        if (
-          data.billableItem &&
-          data.billableItem.id &&
-          data.billableItem.text &&
-          data.billableItem.service &&
-          billableItemPrice &&
-          data.cashPointUuid
-        ) {
-          if (!cashierUuid) {
-            showSnackbar({
-              title: t('error', 'Error'),
-              subtitle: t('cashierRequiredForBill', 'Cashier information is required to create a bill'),
-              kind: 'error',
-              isLowContrast: true,
-              timeoutInMs: 5000,
-            });
+        if (data.billableItem && data.billableItem.id && data.billableItem.text && data.billableItem.service) {
+          if (!billableItemPrice) {
+            warn(
+              t('billNotCreated', 'Bill Not Created'),
+              t(
+                'billableServiceMissingPrice',
+                'The selected billable service has no configured price, so a bill could not be created.',
+              ),
+            );
+          } else if (!cashierUuid) {
+            warn(
+              t('billNotCreated', 'Bill Not Created'),
+              t(
+                'cashierRequiredForBill',
+                'Your user account is not linked to a provider/cashier profile, so a bill could not be created. Visit billing details will still be saved.',
+              ),
+            );
             // Continue with visit attribute update even if bill creation fails
           } else {
             try {
@@ -99,13 +115,13 @@ export const useBillingFormSubmission = ({
               });
             } catch (billError) {
               showSnackbar({
-                title: t('error', 'Error'),
-                subtitle: t('errorCreatingBill', 'Error creating bill, {{error}}', {
-                  error: billError instanceof Error ? billError.message : 'Unknown error',
+                title: t('errorCreatingBillTitle', 'Error Creating Bill'),
+                subtitle: t('errorCreatingBill', 'Error creating bill: {{error}}', {
+                  error: getErrorMessage(billError) || t('unknownError', 'Unknown error'),
                 }),
                 kind: 'error',
                 isLowContrast: true,
-                timeoutInMs: 5000,
+                timeoutInMs: 6000,
               });
               // Continue with visit attribute update even if bill creation fails
             }
@@ -146,12 +162,12 @@ export const useBillingFormSubmission = ({
       } catch (error) {
         showSnackbar({
           title: t('error', 'Error'),
-          subtitle: t('errorUpdatingBillingInformation', 'Error updating billing information, {{error}}', {
-            error: error instanceof Error ? error.message : 'Unknown error',
+          subtitle: t('errorUpdatingBillingInformation', 'Error updating billing information: {{error}}', {
+            error: getErrorMessage(error) || t('unknownError', 'Unknown error'),
           }),
           kind: 'error',
           isLowContrast: true,
-          timeoutInMs: 5000,
+          timeoutInMs: 6000,
         });
       } finally {
         setIsSubmitting(false);

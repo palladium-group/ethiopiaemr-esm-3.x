@@ -61,6 +61,7 @@ export const createBillingFormSchema = (
   billingTypes?: Array<{ uuid: string; name?: string; attributeTypes?: Array<{ uuid: string; required?: boolean }> }>,
   isEditMode = false,
   hasValidCard = false,
+  isCbhiManualEntryEnabled = false,
 ) => {
   return z
     .object({
@@ -140,16 +141,18 @@ export const createBillingFormSchema = (
             });
           }
 
-          const expiryDate =
-            data.attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate] ??
-            data.attributes?.cbhiExpiryDate ??
-            data.attributes?.expiryDate;
-          if (!hasAttributeValue(expiryDate)) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: t('cbhiExpiryDateRequired', 'CBHI Expiry Date is required'),
-              path: ['attributes', CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate],
-            });
+          if (isCbhiManualEntryEnabled) {
+            const expiryDate =
+              data.attributes?.[CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate] ??
+              data.attributes?.cbhiExpiryDate ??
+              data.attributes?.expiryDate;
+            if (!hasAttributeValue(expiryDate)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: t('cbhiExpiryDateRequired', 'CBHI Expiry Date is required'),
+                path: ['attributes', CBHI_ATTRIBUTE_UUIDS.cbhiExpiryDate],
+              });
+            }
           }
         } else if (isShiPaymentMode(data.billingTypeUuid, selectedBillingType?.name)) {
           const shiId = data.attributes?.[SHI_ATTRIBUTE_UUIDS.shiId] ?? data.attributes?.shiId;
@@ -186,7 +189,10 @@ export const createBillingFormSchema = (
       if (data.billableItem && !data.cashPointUuid) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: t('cashPointRequired', 'Cash point is required when a billable item is selected'),
+          message: t(
+            'cashPointRequired',
+            'No active cash point is available. Please configure a cash point before creating a bill.',
+          ),
           path: ['cashPointUuid'],
         });
       }
@@ -194,6 +200,18 @@ export const createBillingFormSchema = (
 };
 
 export type BillingFormData = z.infer<ReturnType<typeof createBillingFormSchema>>;
+
+export const collectFormErrorMessages = (errors: Record<string, unknown> | undefined): string[] => {
+  const walk = (node: unknown): string[] => {
+    if (!node || typeof node !== 'object') {
+      return [];
+    }
+    const { message, ref: _ref, type: _type, ...rest } = node as Record<string, unknown>;
+    const own = typeof message === 'string' && message.trim() ? [message.trim()] : [];
+    return [...own, ...Object.values(rest).flatMap(walk)];
+  };
+  return Array.from(new Set(walk(errors)));
+};
 
 export const CBHI_VISIT_ATTRIBUTE_FIELDS = [
   'id',

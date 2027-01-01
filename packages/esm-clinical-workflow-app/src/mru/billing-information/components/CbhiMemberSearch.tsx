@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Button, InlineLoading, Search, Tag } from '@carbon/react';
+import { Button, InlineLoading, InlineNotification, Search, Tag } from '@carbon/react';
 import type { TFunction } from 'i18next';
 import { useCbhiSearch, type CbhiEligibilityMember, type CbhiPersistFields } from '../hooks/useCbhiSearch';
+import { getErrorMessage } from '../../../triage/triage-queue-assignment.resource';
 
 import styles from '../billing-information.scss';
 
@@ -68,7 +69,7 @@ export const CbhiMemberSearch: React.FC<CbhiMemberSearchProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   // Local selection drives UI immediately so other cards hide on click
   const [pickedMember, setPickedMember] = useState<CbhiPersistFields | null>(selectedMember);
-  const { results, isLoading } = useCbhiSearch(searchTerm);
+  const { results, isLoading, error } = useCbhiSearch(searchTerm);
 
   useEffect(() => {
     setPickedMember(selectedMember);
@@ -115,7 +116,20 @@ export const CbhiMemberSearch: React.FC<CbhiMemberSearchProps> = ({
 
       {isLoading && !hasSelection && <InlineLoading description={t('searchingCbhi', 'Searching CBHI records...')} />}
 
-      {!isLoading && showResults && results.length === 0 && (
+      {!isLoading && showResults && error && (
+        <InlineNotification
+          kind="warning"
+          title={t('cbhiSearchError', 'CBHI Search Failed')}
+          subtitle={t('cbhiSearchErrorDetail', 'Could not fetch CBHI records: {{error}}', {
+            error: getErrorMessage(error) || t('unknownError', 'Unknown error'),
+            interpolation: { escapeValue: false },
+          })}
+          lowContrast
+          hideCloseButton
+        />
+      )}
+
+      {!isLoading && showResults && !error && results.length === 0 && (
         <p className={styles.cbhiEmptyState}>{t('noCbhiResults', 'No CBHI members found')}</p>
       )}
 
