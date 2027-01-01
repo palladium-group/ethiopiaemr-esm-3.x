@@ -17,19 +17,28 @@ import type { LoginReferrer } from '../login/login.component';
 import styles from './location-picker.scss';
 
 /**
- * Validates that a returnToUrl is safe to navigate to.
- * Only same-origin URLs are permitted, preventing open-redirect attacks after login.
+ * Returns the path to navigate to for a returnToUrl, or null if the URL is not safe.
+ * Only paths under the SPA base are permitted, preventing open-redirect attacks after login.
+ * navigate() removes the first copy of the origin anywhere in its target, so a target that
+ * still contains the origin is rejected.
  */
-export function isSafeReturnUrl(url: string): boolean {
+export function getSafeReturnTarget(url: string): string | null {
   if (!url || url.includes('\\')) {
-    return false;
+    return null;
   }
   try {
     const parsed = new URL(url, window.location.origin);
-    // A path that starts with '//' becomes protocol-relative once navigate() strips the origin.
-    return parsed.origin === window.location.origin && !parsed.pathname.startsWith('//');
+    if (parsed.origin !== window.location.origin) {
+      return null;
+    }
+    const spaBase = window.getOpenmrsSpaBase().replace(/\/?$/, '/');
+    const target = parsed.pathname + parsed.search + parsed.hash;
+    if (!target.startsWith(spaBase) || target.includes(window.location.origin)) {
+      return null;
+    }
+    return target;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -92,9 +101,9 @@ const LocationPickerView: React.FC<LocationPickerProps> = ({ hideWelcomeMessage,
           navigate({ to: '${openmrsSpaBase}' + referrer });
           return;
         }
-        if (returnToUrl && isSafeReturnUrl(returnToUrl)) {
-          const parsed = new URL(returnToUrl, window.location.origin);
-          navigate({ to: parsed.pathname + parsed.search + parsed.hash });
+        const returnTarget = returnToUrl ? getSafeReturnTarget(returnToUrl) : null;
+        if (returnTarget) {
+          navigate({ to: returnTarget });
         } else {
           navigate({ to: config.links.loginSuccess });
         }
